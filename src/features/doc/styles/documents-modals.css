@@ -428,6 +428,13 @@
   color: #168454;
 }
 
+.documents-click-hint {
+  margin: 4px 0 0;
+  color: #b45309;
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .documents-submit-route {
   margin: -6px 0 0;
   color: #71809e;

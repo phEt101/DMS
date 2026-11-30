@@ -286,7 +286,7 @@
       },
       "medicalCertificateTooLarge": "ไฟล์ต้องมีขนาดไม่เกิน 10 MB",
       "removeCertificate": "นำไฟล์ออก",
-      "clickToFix": "คลิกเพื่อไปยังช่องที่ต้องแก้",
+      "clickToFix": "คลิกเพื่อไปยังช่องที่ต้องกรอก/แก้",
       "hintDate": "เลือกจากปฏิทิน",
       "hintTime": "รูปแบบ HH:MM เช่น 08:30",
       "hintNumber": "ระบุตัวเลข เช่น 1"
