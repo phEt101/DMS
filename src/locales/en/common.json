@@ -517,6 +517,7 @@
         "documents": "Leave requests",
         "documents_pending": "Pending approval",
         "documents_ledger": "Leave ledger",
+        "documents_calendar": "Calendar",
         "report": "Out-of-office report",
         "documents_employees": "Employees",
         "documents_policy": "Leave policy",

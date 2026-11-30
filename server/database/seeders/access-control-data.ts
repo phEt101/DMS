@@ -27,6 +27,7 @@ export const permissionModules: Array<readonly [string, string]> = [
   ['documents', 'FaFolderOpen'],
   ['documents_pending', 'FaClock'],
   ['documents_ledger', 'FaBook'],
+  ['documents_calendar', 'FaCalendarDays'],
   ['report', 'FaChartColumn'],
   ['documents_employees', 'FaUsers'],
   ['documents_policy', 'FaSliders'],

@@ -65,7 +65,7 @@ const moduleByPage: Record<PageKey, string> = {
   'documents-all': 'documents',
   'documents-pending': 'documents_pending',
   'documents-ledger': 'documents_ledger',
-  'documents-calendar': 'documents',
+  'documents-calendar': 'documents_calendar',
   'documents-employees': 'documents_employees',
   'documents-policy': 'documents_policy',
   'documents-flow-rules': 'documents_flow_rules',
