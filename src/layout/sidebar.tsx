@@ -404,6 +404,7 @@ if (item.key === "documents") {
     { key: "documents-all", label: documentNavTranslations.all, moduleName: "documents" },
     { key: "documents-pending", label: documentNavTranslations.pending, moduleName: "documents_pending" },
     { key: "documents-ledger", label: documentNavTranslations.ledger, moduleName: "documents_ledger" },
+    { key: "documents-calendar", label: documentNavTranslations.calendar, moduleName: "documents" },
     { key: "report", label: documentNavTranslations.report, moduleName: "report" },
     { key: "documents-employees", label: documentNavTranslations.employees, moduleName: "documents_employees" },
     { key: "documents-policy", label: documentNavTranslations.policy, moduleName: "documents_policy" },
@@ -414,6 +415,7 @@ if (item.key === "documents") {
   ];
   const documentModuleByPage: Partial<Record<PageKey, string>> = {
     "documents-all": "documents", "documents-pending": "documents_pending", "documents-ledger": "documents_ledger",
+    "documents-calendar": "documents",
     report: "report", "documents-employees": "documents_employees", "documents-policy": "documents_policy", "documents-flow-rules": "documents_flow_rules",
     "documents-notifications": "documents_notifications",
     "documents-payslips": "documents_payslips",

@@ -38,6 +38,7 @@ export function buildPages(translations: Translations, language: Language, onNav
     'documents-all': <DocumentPage translations={translations} language={language} view="all" />,
     'documents-pending': <DocumentPage translations={translations} language={language} view="pending" />,
     'documents-ledger': <DocumentPage translations={translations} language={language} view="ledger" />,
+    'documents-calendar': <DocumentPage translations={translations} language={language} view="calendar" />,
     'documents-employees': <DocumentPage translations={translations} language={language} view="employees" />,
     'documents-policy': <DocumentPage translations={translations} language={language} view="policy" />,
     'documents-flow-rules': <DocumentPage translations={translations} language={language} view="flowRules" />,

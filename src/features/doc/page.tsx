@@ -29,12 +29,13 @@ import {
 } from './services/employee-requests.service'
 import DocLeaveDatesEditModal from './all-documents/components/doc-leave-dates-edit-modal'
 import DocRejectModal from './all-documents/components/doc-reject-modal'
+import DocCalendar from './calendar/doc-calendar'
 
 // true = ใช้ข้อมูลจริงจาก /api/employee-requests (all, pending, ส่งเอกสาร, เซ็น/ไม่อนุมัติ, ยกเลิก, นโยบาย)
 // false = กลับไปใช้ mock + localStorage เหมือนเดิม
 const USE_DB = true
 
-type View = 'all' | 'pending' | 'ledger' | 'employees' | 'policy' | 'flowRules' | 'notifications'
+type View = 'all' | 'pending' | 'ledger' | 'calendar' | 'employees' | 'policy' | 'flowRules' | 'notifications'
 type FormCheck = { ok: boolean; message: string; key?: string }
 const INITIAL_POLICY: MockPolicy = {
   year:2026, expiry:'25 พฤศจิกายน 2026', yearStart:'2025-11-26', yearEnd:'2026-11-25',
@@ -486,7 +487,7 @@ export default function DocumentPage({ translations, view = 'all', language = 't
     } catch (error) { setDocsError(errorText(error)) } finally { setDocsLoading(false) }
   }, [view, scope, mapperText, errorText])
 
-  useEffect(() => { if (USE_DB && ['all', 'pending', 'ledger'].includes(view)) void reload() }, [view, reload])
+  useEffect(() => { if (USE_DB && ['all', 'pending', 'ledger', 'calendar'].includes(view)) void reload() }, [view, reload])
 
   // Real-time: ไม่ poll ตามเวลาแล้ว — รีเฟรชเมื่อ "มีการกระทำ" เท่านั้น (event dms:doc-data-changed)
   // และตอนกลับมาที่แท็บ/โฟกัสหน้าต่าง (ครั้งเดียวต่อการกลับมา ไม่รบกวนระหว่างใช้งาน)
@@ -497,7 +498,7 @@ export default function DocumentPage({ translations, view = 'all', language = 't
     realtimeBusyRef.current = formOpen || pendingSubmission !== null || signingDocumentId !== null || rejectTarget !== null || cancelTargetId !== null
   }, [formOpen, pendingSubmission, signingDocumentId, rejectTarget, cancelTargetId])
   useEffect(() => {
-    if (!USE_DB || !['all', 'pending', 'ledger'].includes(view)) return
+    if (!USE_DB || !['all', 'pending', 'ledger', 'calendar'].includes(view)) return
     const refreshQuietly = () => {
       if (document.hidden || realtimeBusyRef.current) return
       void reload()
@@ -623,7 +624,7 @@ export default function DocumentPage({ translations, view = 'all', language = 't
     setSignatureImage(savedSignature)
   }, [signingDocumentId, pendingSubmission, savedSignature])
 
-  const pageTitle = view === 'pending' ? copy.pendingTitle : view === 'ledger' ? copy.ledgerTitle : view === 'employees' ? copy.employeesTitle : view === 'policy' ? copy.policyTitle : view === 'flowRules' ? copy.flowRulesTitle : view === 'notifications' ? copy.notificationsTitle : copy.allTitle
+  const pageTitle = view === 'pending' ? copy.pendingTitle : view === 'ledger' ? copy.ledgerTitle : view === 'calendar' ? copy.calendarTitle : view === 'employees' ? copy.employeesTitle : view === 'policy' ? copy.policyTitle : view === 'flowRules' ? copy.flowRulesTitle : view === 'notifications' ? copy.notificationsTitle : copy.allTitle
   const visibleDocs = useMemo(() => {
     const query = search.trim().toLocaleLowerCase('th')
     return documents.filter((doc) => {
@@ -1109,8 +1110,10 @@ export default function DocumentPage({ translations, view = 'all', language = 't
   }
   return <section className="feature-page feature-page--wide documents-page">
     <p className={view === 'ledger' ? 'dms-kicker' : 'feature-kicker'}>{view === 'pending' ? copy.pendingTitle : copy.section}</p>
-    {view === 'ledger' ? <div className="dms-title-row documents-ledger-title"><div className="dms-title-block"><h1>{pageTitle}</h1><div className="dms-subtitle">{copy.ledgerSubtitle}</div></div></div> : view !== 'employees' && <div className="documents-heading"><div><h1>{pageTitle}</h1><span>{view === 'pending' ? copy.pendingSubtitle : view === 'policy' ? copy.policySubtitle : view === 'flowRules' ? copy.flowRulesSubtitle : view === 'notifications' ? copy.notificationsSubtitle : copy.allSubtitle}</span></div>{view === 'all' && canSubmitDocuments && <button className="documents-primary" onClick={() => setFormOpen(true)}><FaPlus /> {copy.submitNew}</button>}</div>}
+    {view === 'ledger' ? <div className="dms-title-row documents-ledger-title"><div className="dms-title-block"><h1>{pageTitle}</h1><div className="dms-subtitle">{copy.ledgerSubtitle}</div></div></div> : view !== 'employees' && <div className="documents-heading"><div><h1>{pageTitle}</h1><span>{view === 'pending' ? copy.pendingSubtitle : view === 'policy' ? copy.policySubtitle : view === 'flowRules' ? copy.flowRulesSubtitle : view === 'notifications' ? copy.notificationsSubtitle : view === 'calendar' ? copy.calendarSubtitle : copy.allSubtitle}</span></div>{view === 'all' && canSubmitDocuments && <button className="documents-primary" onClick={() => setFormOpen(true)}><FaPlus /> {copy.submitNew}</button>}</div>}
     {view === 'ledger' && <LeaveLedger person={ledgerEmployee} people={availableLedgerEmployees} entries={ledgerRows.map((entry) => ({ ...entry, leaveType: entry.leaveType === 'emergency' ? 'vacation' : ['personal','sick','vacation','unpaid','other'].includes(String(entry.leaveType)) ? entry.leaveType as LedgerEntry['leaveType'] : 'other' }))} onPersonChange={setLedgerEmployeeId} companyName={ledgerCompanyName} hoursPerDay={policy.hoursPerDay} hourStep={policy.hourStep} policyYear={selectedLedgerPolicy?.year ?? ledgerPolicyYear} policyYearEnd={selectedLedgerPolicy?.yearEnd ?? policy.yearEnd} policyYears={availablePolicyYears} onPolicyYearChange={setLedgerPolicyYear} canExport={canExportLedger} copy={copy} />}
+
+    {view === 'calendar' && <DocCalendar documents={documents} language={language} leaveTypes={copy.leaveTypes} onOpenLeave={setSelectedDocumentId} />}
 
     {view === 'employees' && <DocDatabaseEmployeesPanel users={dbEmployees} leaveBalances={dbPeople} hoursPerDay={policy.hoursPerDay} title={pageTitle} subtitle={copy.employeesSubtitle} companyId={user?.company?.id ?? 0} companyName={user?.company?.name ?? ''} loading={dbEmployeesLoading} error={dbEmployeesError} query={employeeQuery} onQuery={setEmployeeQuery} onUpdated={(updated) => { setDbEmployees((current) => current.map((employee) => employee.id === updated.id ? updated : employee)); notifyDocChanged() }} onCreated={(created) => { setDbEmployees((current) => [created, ...current]); notifyDocChanged() }} copy={copy} />}
 
@@ -1279,7 +1282,7 @@ export default function DocumentPage({ translations, view = 'all', language = 't
     />
 
     {/* สถานะโหลด/ผิดพลาดแบบลอยมุมล่างขวา — ไม่กินพื้นที่ในหน้า จึงไม่ดันเลย์เอาต์ขึ้นลงเวลาข้อมูลรีเฟรช */}
-    {USE_DB && (docsLoading || docsError) && ['all', 'pending'].includes(view) && (
+    {USE_DB && (docsLoading || docsError) && ['all', 'pending', 'calendar'].includes(view) && (
       <div
         className={`documents-load-status${docsError ? ' is-error' : ''}`}
         role={docsError ? 'alert' : 'status'}
