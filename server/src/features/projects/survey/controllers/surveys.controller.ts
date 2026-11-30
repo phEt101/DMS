@@ -17,6 +17,43 @@ import { logSurveyChange } from '../repositories/survey-logs.repository.js'
 
 type SurveySnapshot = Record<string, any>
 
+function isSurveyAdmin(req: Request): boolean {
+  return String(req.user?.role?.name ?? '').trim().toLowerCase() === 'admin'
+}
+
+function canAccessSurvey(req: Request, ownerId: unknown): boolean {
+  return isSurveyAdmin(req) || (req.user?.id !== undefined && Number(ownerId) === Number(req.user.id))
+}
+
+const isAllowedMapsHost = (hostname: string) => hostname === 'maps.app.goo.gl' || hostname === 'goo.gl' || /(^|\.)google\.(?:com|[a-z]{2}|co\.[a-z]{2})$/i.test(hostname)
+
+export async function handleResolveMapLink(req: Request, res: Response) {
+  try {
+    let target = new URL(String(req.query.url ?? ''))
+    if (target.protocol !== 'https:' || !isAllowedMapsHost(target.hostname)) return res.status(400).json({ error: 'unsupported Google Maps link' })
+
+    // Resolve only trusted Google Maps redirects; cap redirects and timeout to avoid open proxy behavior.
+    for (let hop = 0; hop < 6; hop += 1) {
+      const response = await fetch(target, { redirect: 'manual', signal: AbortSignal.timeout(10000), headers: { 'user-agent': 'DMS-Survey/1.0' } })
+      const location = response.headers.get('location')
+      await response.body?.cancel()
+      if (!location || ![301, 302, 303, 307, 308].includes(response.status)) break
+      const next = new URL(location, target)
+      if (next.protocol !== 'https:' || !isAllowedMapsHost(next.hostname)) return res.status(400).json({ error: 'Google Maps link redirected to an unsupported host' })
+      target = next
+    }
+
+    const coordinates = target.href.match(/@(-?\d{1,3}\.\d+),\s*(-?\d{1,3}\.\d+)|!3d(-?\d{1,3}\.\d+)!4d(-?\d{1,3}\.\d+)|(?:query|q|ll)=(-?\d{1,3}\.\d+),\s*(-?\d{1,3}\.\d+)|(?:^|\/)(-?\d{1,3}\.\d+),\s*(-?\d{1,3}\.\d+)(?:[/?#]|$)/i)
+    if (!coordinates) return res.status(422).json({ error: 'พิกัดไม่พบในลิงก์ Google Maps นี้' })
+    const latitude = Number(coordinates[1] ?? coordinates[3] ?? coordinates[5] ?? coordinates[7])
+    const longitude = Number(coordinates[2] ?? coordinates[4] ?? coordinates[6] ?? coordinates[8])
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return res.status(422).json({ error: 'พิกัดในลิงก์ไม่ถูกต้อง' })
+    return res.json({ url: target.toString(), latitude, longitude })
+  } catch (err) {
+    return res.status(400).json({ error: err instanceof Error ? err.message : 'ลิงก์ Google Maps ไม่ถูกต้อง' })
+  }
+}
+
 /** YYYY-MM-DD ตามเวลา Bangkok (รองรับ Date object / ISO string) */
 function ymd(value: unknown): string | null {
   if (!value) return null
@@ -197,9 +234,7 @@ async function insertContacts(tx: any, surveyId: number, contacts: any[]) {
 
 async function insertLocation(tx: any, surveyId: number, loc: any) {
   const countryCode = typeof loc.country === 'string' && loc.country.length === 2 ? loc.country.toUpperCase() : 'TH'
-  await tx.query(
-    `INSERT INTO survey_locations (survey_id, latitude, longitude, address_line, subdistrict_name, district_name, province_name, postal_code, postal_code_id, country_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
+  const values = [
       surveyId,
       loc.latitude ?? null,
       loc.longitude ?? null,
@@ -210,8 +245,21 @@ async function insertLocation(tx: any, surveyId: number, loc: any) {
       loc.postalCode ?? null,
       loc.postalCodeId ?? null,
       countryCode,
-    ],
-  )
+    ]
+  try {
+    await tx.query(
+      `INSERT INTO survey_locations (survey_id, latitude, longitude, address_line, subdistrict_name, district_name, province_name, postal_code, postal_code_id, country_code, google_maps_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [...values, loc.googleMapsUrl ?? null],
+    )
+  } catch (error: any) {
+    // Older installations may not have applied migration 065 yet. Keep survey drafts writable;
+    // coordinates and address still persist while the optional URL column is unavailable.
+    if (error?.code !== 'ER_BAD_FIELD_ERROR' || !String(error?.message).includes('google_maps_url')) throw error
+    await tx.query(
+      `INSERT INTO survey_locations (survey_id, latitude, longitude, address_line, subdistrict_name, district_name, province_name, postal_code, postal_code_id, country_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      values,
+    )
+  }
 }
 
 async function insertFcp(tx: any, surveyId: number, f: any, fileIdMap: Record<string, number[]>) {
@@ -276,6 +324,7 @@ export async function handleSurveyFile(req: Request, res: Response) {
 
   const file = await findSurveyFileById(id)
   if (!file) return res.status(404).json({ error: 'not found' })
+  if (!canAccessSurvey(req, file.survey_owner_id)) return res.status(404).json({ error: 'not found' })
 
   const surveyDirectory = path.resolve(process.cwd(), 'storage', 'surveys')
   const resolvedPath = path.resolve(file.storage_path || '')
@@ -292,9 +341,10 @@ export async function handleEquipmentTypes(_req: Request, res: Response) {
   res.json(await listActiveEquipmentTypes())
 }
 
-export async function handleListSurveys(_req: Request, res: Response) {
+export async function handleListSurveys(req: Request, res: Response) {
   try {
-    res.json(await listSurveys())
+    if (!req.user) return res.status(401).json({ error: 'Authentication required' })
+    res.json(await listSurveys(req.user.id, isSurveyAdmin(req)))
   } catch (err) {
     console.error('list surveys failed', err)
     res.status(500).json({ error: 'list failed' })
@@ -307,6 +357,7 @@ export async function handleGetSurvey(req: Request, res: Response) {
   try {
     const survey = await getSurveyById(id)
     if (!survey) return res.status(404).json({ error: 'Not found' })
+    if (!canAccessSurvey(req, survey.surveyedBy)) return res.status(404).json({ error: 'Not found' })
     res.json(survey)
   } catch (err) {
     console.error('get survey failed', err)
@@ -320,6 +371,7 @@ export async function handleDeleteSurvey(req: Request, res: Response) {
   try {
     // ต้องอ่านก่อนลบ เพื่อเก็บชื่อไว้ใน log
     const existing = await getSurveyById(id)
+    if (!existing || !canAccessSurvey(req, existing.surveyedBy)) return res.status(404).json({ error: 'Not found' })
     const ok = await deleteSurveyById(id)
     if (!ok) return res.status(404).json({ error: 'Not found' })
     await logSurveyActivity(req, 'deleted', existing ?? { id })
@@ -371,12 +423,13 @@ export async function handleCreateSurvey(req: Request, res: Response) {
       [
         surveyNo,
         payload.surveyDate || null,
-        payload.projectName || null,
+        // project_name is NOT NULL in existing installations; empty string allows incomplete drafts.
+        payload.projectName ?? '',
         normalizeFloors(payload.floors),
         visitType,
         status,
         payload.notes || null,
-        payload.surveyedBy ?? null,
+        req.user?.id ?? null,
         submittedAt,
       ],
     )
@@ -426,6 +479,7 @@ export async function handleUpdateSurvey(req: Request, res: Response) {
     return res.status(500).json({ error: 'update failed' })
   }
   if (!existing) return res.status(404).json({ error: 'Not found' })
+  if (!canAccessSurvey(req, existing.surveyedBy)) return res.status(404).json({ error: 'Not found' })
 
   // ---- validate ก่อนเปิด transaction ----
   const merged: any = { ...existing, ...payload }
@@ -455,12 +509,13 @@ export async function handleUpdateSurvey(req: Request, res: Response) {
 
   // ---- ค่าสุดท้ายของ survey (ไม่ทับค่าเดิมถ้า payload ไม่ส่งมา) ----
   const finalSurveyDate = payload.surveyDate ?? existing.surveyDate ?? null
-  const finalProjectName = payload.projectName ?? existing.projectName ?? null
+  // Keep the legacy NOT NULL constraint compatible with incomplete drafts.
+  const finalProjectName = payload.projectName ?? existing.projectName ?? ''
   const finalFloors = normalizeFloors(payload.floors ?? existing.floors ?? null)
   const finalVisitType = normalizedIncomingVisit !== undefined ? normalizedIncomingVisit : (existing.visitType ?? null)
   const finalStatus = payload.status ?? existing.status ?? 'draft'
   const finalNotes = payload.notes ?? existing.notes ?? null
-  const finalSurveyedBy = payload.surveyedBy ?? existing.surveyedBy ?? null
+  const finalSurveyedBy = existing.surveyedBy ?? null
   const finalSubmittedAt =
     finalStatus === 'submitted'
       ? (payload.submittedAt ?? existing.submittedAt ?? new Date())

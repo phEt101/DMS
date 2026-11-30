@@ -22,8 +22,8 @@ interface SurveyFileRow extends RowDataPacket {
 }
 
 export async function findSurveyFileById(id: number) {
-  const [rows] = await db.query<SurveyFileRow[]>(
-    'SELECT storage_path, mime_type FROM survey_files WHERE id = ? LIMIT 1',
+  const [rows] = await db.query<(SurveyFileRow & { survey_id: number; survey_owner_id: number | null })[]>(
+    'SELECT sf.storage_path, sf.mime_type, sf.survey_id, s.surveyed_by AS survey_owner_id FROM survey_files sf JOIN surveys s ON s.id = sf.survey_id WHERE sf.id = ? LIMIT 1',
     [id],
   )
   return rows[0] ?? null
@@ -36,10 +36,13 @@ export async function listActiveEquipmentTypes() {
   return rows
 }
 
-export async function listSurveys(): Promise<any[]> {
+export async function listSurveys(userId: number, isAdmin: boolean): Promise<any[]> {
   // Return a richer list view by joining contacts (primary), location and a thumbnail if available
   const [rows] = await db.query<any[]>(
-    `SELECT s.id, s.survey_no, s.survey_date, s.project_name, s.floors, s.status, s.created_at, s.updated_at,
+    `SELECT s.id, s.survey_no, s.survey_date, s.project_name, s.floors, s.status, s.created_at, s.updated_at, s.surveyed_by,
+            COALESCE(NULLIF(u.name, ''), CONCAT_WS(' ', u.first_name, u.last_name)) AS creator_name,
+            u.email AS creator_email, u.phone AS creator_phone, d.name AS creator_department, r.name AS creator_role,
+            CASE WHEN u.avatar_path IS NOT NULL THEN CONCAT('/boswell-api/v1/avatars/user/', u.id) ELSE NULL END AS creator_avatar_url,
             c.name AS contact_name, c.phone AS contact_phone, c.position AS contact_position,
             l.province_name AS province, l.district_name AS district, l.subdistrict_name AS subdistrict,
             sf.id AS sign_file_id,
@@ -49,7 +52,12 @@ export async function listSurveys(): Promise<any[]> {
      LEFT JOIN survey_locations l ON l.survey_id = s.id
      LEFT JOIN survey_files sf ON sf.survey_id = s.id AND sf.purpose = 'sign'
      LEFT JOIN survey_fcp sfcp ON sfcp.survey_id = s.id
+     LEFT JOIN users u ON u.id = s.surveyed_by
+     LEFT JOIN departments d ON d.id = u.department_id
+     LEFT JOIN roles r ON r.id = u.role_id
+     ${isAdmin ? '' : 'WHERE s.surveyed_by = ?'}
      ORDER BY s.created_at DESC LIMIT 1000`
+    , isAdmin ? [] : [userId]
   )
 
   return rows.map((r: any) => ({
@@ -61,6 +69,13 @@ export async function listSurveys(): Promise<any[]> {
     status: r.status,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
+    creatorName: r.creator_name ?? null,
+    surveyedBy: r.surveyed_by ?? null,
+    creatorEmail: r.creator_email ?? null,
+    creatorPhone: r.creator_phone ?? null,
+    creatorDepartment: r.creator_department ?? null,
+    creatorRole: r.creator_role ?? null,
+    creatorAvatarUrl: r.creator_avatar_url ?? null,
     contact1: r.contact_name ? { name: r.contact_name, phone: r.contact_phone, position: r.contact_position } : undefined,
     province: r.province,
     district: r.district,
@@ -82,7 +97,7 @@ export async function getSurveyById(id: number) {
   const conn = await db.getConnection()
   try {
     // main survey
-    const [rows] = await conn.query<SurveyRow[]>(`SELECT * FROM surveys WHERE id = ? LIMIT 1`, [id])
+    const [rows] = await conn.query<(SurveyRow & { creator_name: string | null; creator_email: string | null; creator_phone: string | null; creator_department: string | null; creator_role: string | null; creator_avatar_url: string | null })[]>(`SELECT s.*, COALESCE(NULLIF(u.name, ''), CONCAT_WS(' ', u.first_name, u.last_name)) AS creator_name, u.email AS creator_email, u.phone AS creator_phone, d.name AS creator_department, r.name AS creator_role, CASE WHEN u.avatar_path IS NOT NULL THEN CONCAT('/boswell-api/v1/avatars/user/', u.id) ELSE NULL END AS creator_avatar_url FROM surveys s LEFT JOIN users u ON u.id = s.surveyed_by LEFT JOIN departments d ON d.id = u.department_id LEFT JOIN roles r ON r.id = u.role_id WHERE s.id = ? LIMIT 1`, [id])
     const survey = rows[0]
     if (!survey) return null
 
@@ -90,7 +105,13 @@ export async function getSurveyById(id: number) {
     const [contacts] = await conn.query<RowDataPacket[]>(`SELECT seq, name, position, phone FROM survey_contacts WHERE survey_id = ? ORDER BY seq ASC`, [id])
 
     // location
-    const [locations] = await conn.query<RowDataPacket[]>(`SELECT latitude, longitude, address_line, subdistrict_name AS subdistrict, district_name AS district, province_name AS province, postal_code, postal_code_id, country_code FROM survey_locations WHERE survey_id = ? LIMIT 1`, [id])
+    let locations: RowDataPacket[] = []
+    try {
+      ;[locations] = await conn.query<RowDataPacket[]>(`SELECT latitude, longitude, address_line, subdistrict_name AS subdistrict, district_name AS district, province_name AS province, postal_code, postal_code_id, country_code, google_maps_url AS googleMapsUrl FROM survey_locations WHERE survey_id = ? LIMIT 1`, [id])
+    } catch (error: any) {
+      if (error?.code !== 'ER_BAD_FIELD_ERROR' || !String(error?.message).includes('google_maps_url')) throw error
+      ;[locations] = await conn.query<RowDataPacket[]>(`SELECT latitude, longitude, address_line, subdistrict_name AS subdistrict, district_name AS district, province_name AS province, postal_code, postal_code_id, country_code FROM survey_locations WHERE survey_id = ? LIMIT 1`, [id])
+    }
     const rawLocation = locations[0] ?? null
 
     // fcp
@@ -148,6 +169,7 @@ export async function getSurveyById(id: number) {
       postalCode: rawLocation.postal_code ?? null,
       postalCodeId: rawLocation.postal_code_id ?? null,
       country: rawLocation.country_code ?? null,
+      googleMapsUrl: rawLocation.googleMapsUrl ?? null,
     } : null
 
     // contacts normalized
@@ -164,6 +186,12 @@ export async function getSurveyById(id: number) {
       status: survey.status,
       notes: survey.notes,
       surveyedBy: survey.surveyed_by,
+      creatorName: survey.creator_name ?? null,
+      creatorEmail: survey.creator_email ?? null,
+      creatorPhone: survey.creator_phone ?? null,
+      creatorDepartment: survey.creator_department ?? null,
+      creatorRole: survey.creator_role ?? null,
+      creatorAvatarUrl: survey.creator_avatar_url ?? null,
       submittedAt: survey.submitted_at,
       createdAt: survey.created_at,
       updatedAt: survey.updated_at,

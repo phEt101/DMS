@@ -6,6 +6,7 @@ import {
   handleEquipmentTypes,
   handleGetSurvey,
   handleListSurveys,
+  handleResolveMapLink,
   handleSurveyFile,
   handleUpdateSurvey,
 } from '../controllers/surveys.controller.js'
@@ -16,6 +17,7 @@ export const surveysRouter = Router()
 surveysRouter.get('/', handleListSurveys)
 surveysRouter.get('/files/:id', asyncHandler(handleSurveyFile))
 surveysRouter.get('/equipment-types/list', asyncHandler(handleEquipmentTypes))
+surveysRouter.get('/resolve-map-link', asyncHandler(handleResolveMapLink))
 surveysRouter.get('/:id', handleGetSurvey)
 surveysRouter.post('/', surveyFilesUpload.any(), handleCreateSurvey)
 surveysRouter.put('/:id', surveyFilesUpload.any(), handleUpdateSurvey)

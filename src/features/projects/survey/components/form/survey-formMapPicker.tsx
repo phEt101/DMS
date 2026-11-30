@@ -3,8 +3,10 @@ import 'leaflet/dist/leaflet.css'
 import MapEvents from './survey-mapevents'
 import { DefaultIcon } from './utils'
 import type { LocationPicker } from './useLocationPicker'
+import { resolveGoogleMapsLink } from '../../services/surveys.service'
+import { useState } from 'react'
 
-export default function MapPicker({ picker, translations, height = 380 }: { picker: LocationPicker, translations?: any, height?: number }) {
+export default function MapPicker({ picker, translations, height = 380, mapUrl = '', onMapUrlChange }: { picker: LocationPicker, translations?: any, height?: number, mapUrl?: string, onMapUrlChange: (url: string) => void }) {
   const t = translations?.features?.survey ?? {}
   const {
     initialCenter, initialZoom, tempPos, setTempPos, mapRef,
@@ -12,6 +14,39 @@ export default function MapPicker({ picker, translations, height = 380 }: { pick
     searchLoading, searchResults, searchError, geoError, geoLoading, showDropdown,
     selectSearchResult, locateMe,
   } = picker
+  const [mapLinkLoading, setMapLinkLoading] = useState(false)
+  const [mapLinkError, setMapLinkError] = useState('')
+  const [mapLinkOpen, setMapLinkOpen] = useState(false)
+
+  const handleMapUrl = (value: string) => {
+    setMapLinkError('')
+    onMapUrlChange(value)
+    const match = value.match(/@(-?\d{1,3}\.\d+),\s*(-?\d{1,3}\.\d+)|!3d(-?\d{1,3}\.\d+)!4d(-?\d{1,3}\.\d+)|(?:query|q|ll)=(-?\d{1,3}\.\d+),\s*(-?\d{1,3}\.\d+)|(?:^|\/)(-?\d{1,3}\.\d+),\s*(-?\d{1,3}\.\d+)(?:[/?#]|$)/i)
+    if (!match) return
+    const lat = Number(match[1] ?? match[3] ?? match[5] ?? match[7])
+    const lng = Number(match[2] ?? match[4] ?? match[6] ?? match[8])
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return
+    setTempPos({ lat, lng })
+    mapRef.current?.flyTo([lat, lng], 18, { duration: 0.9 })
+  }
+
+  const pinFromLink = async () => {
+    setMapLinkError('')
+    const directCoords = mapUrl.match(/@(-?\d{1,3}\.\d+),\s*(-?\d{1,3}\.\d+)|!3d(-?\d{1,3}\.\d+)!4d(-?\d{1,3}\.\d+)|(?:query|q|ll)=(-?\d{1,3}\.\d+),\s*(-?\d{1,3}\.\d+)|(?:^|\/)(-?\d{1,3}\.\d+),\s*(-?\d{1,3}\.\d+)(?:[/?#]|$)/i)
+    if (directCoords) return
+    setMapLinkLoading(true)
+    try {
+      const result = await resolveGoogleMapsLink(mapUrl) as any
+      const lat = Number(result.latitude)
+      const lng = Number(result.longitude)
+      setTempPos({ lat, lng })
+      mapRef.current?.flyTo([lat, lng], 18, { duration: 0.9 })
+    } catch (error) {
+      setMapLinkError(error instanceof Error ? error.message : 'ไม่สามารถอ่านพิกัดจากลิงก์นี้ได้')
+    } finally {
+      setMapLinkLoading(false)
+    }
+  }
 
   return (
     <div style={{ position: 'relative', height, borderRadius: 8, overflow: 'hidden' }}>
@@ -73,6 +108,23 @@ export default function MapPicker({ picker, translations, height = 380 }: { pick
             ))}
           </div>
         )}
+      </div>
+
+      <div style={{ position: 'absolute', bottom: 12, left: 12, zIndex: 900 }}>
+        {mapLinkOpen && <div style={{ width: 'min(340px, calc(100vw - 80px))', marginBottom: 8, padding: 12, border: '1px solid rgba(148,163,184,.4)', borderRadius: 14, background: 'rgba(255,255,255,.97)', boxShadow: '0 8px 24px rgba(15,23,42,.2)' }}>
+          <label style={{ display: 'block', fontSize: 13, fontWeight: 700, marginBottom: 6 }}>วางลิงก์ Google Maps</label>
+          <input className="dms-form-input" type="url" placeholder="https://maps.app.goo.gl/..." value={mapUrl} onChange={(e) => handleMapUrl(e.target.value)} style={{ padding: '9px 10px', fontSize: 14 }} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
+            <button type="button" className="dms-create-btn" onClick={() => void pinFromLink()} disabled={!mapUrl.trim() || mapLinkLoading} style={{ padding: '8px 12px', fontSize: 13 }}>{mapLinkLoading ? 'กำลังหาพิกัด…' : 'ปักหมุดจากลิงก์'}</button>
+            <small style={{ color: '#64748b' }}>หรือแตะบนแผนที่เพื่อปักหมุด</small>
+          </div>
+          {mapLinkError && <small role="alert" style={{ display: 'block', color: '#b91c1c', marginTop: 6 }}>{mapLinkError}</small>}
+        </div>}
+        <button type="button" aria-expanded={mapLinkOpen} onClick={() => setMapLinkOpen((open) => !open)} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 42, padding: '0 14px', border: '1px solid rgba(255,255,255,.85)', borderRadius: 999, color: '#243047', background: 'rgba(255,255,255,.97)', boxShadow: '0 4px 14px rgba(15,23,42,.22)', cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>
+          <span aria-hidden="true" style={{ display: 'grid', width: 25, height: 25, placeItems: 'center', borderRadius: '50%', color: '#5847df', background: '#eeebff', fontSize: 15 }}>↗</span>
+          {mapLinkOpen ? 'ปิดลิงก์แผนที่' : mapUrl ? 'ลิงก์ Google Maps พร้อมแล้ว' : 'เพิ่มลิงก์ Google Maps'}
+          <span aria-hidden="true">{mapLinkOpen ? '⌄' : '⌃'}</span>
+        </button>
       </div>
     </div>
   )

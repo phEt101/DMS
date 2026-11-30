@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import type { Survey } from '../types'
 import CameraOverlay from './form/survey-cameraoverlay'
@@ -29,7 +29,8 @@ export default function SurveyForm({
   language?: string
 }) {
   const form = useForm<Survey>({ defaultValues: getDefaultValues(initial) })
-  const { handleSubmit, setValue, getValues, watch, register } = form
+  const { handleSubmit, setValue, getValues, watch, register, trigger } = form
+  const [step, setStep] = useState(0)
 
   const locationValue = watch('location')
 
@@ -49,17 +50,38 @@ export default function SurveyForm({
   const postal = usePostalCodes({ initialLocation: initial?.location, getLocation, updateLocation })
   const picker = useLocationPicker({ initialLocation: initial?.location, getLocation, updateLocation, postal })
   const { saving, onSave } = useSurveySave({ filesMap: photos.filesMap, onSaved, onClose, translations })
-
+  const steps = [
+    { title: 'ข้อมูลโครงการ', fields: ['surveyDate', 'projectName', 'contact1.name', 'contact1.phone', 'contact1.position'] },
+    { title: 'ตำแหน่งโครงการ', fields: [] },
+    { title: 'ข้อมูลระบบแจ้งเหตุเพลิงไหม้', fields: [] },
+    { title: 'อุปกรณ์', fields: [] },
+    { title: 'หมายเหตุ', fields: [] },
+  ] as const
+  const next = async () => {
+    const valid = await trigger(steps[step].fields as any)
+    if (valid) setStep((current) => Math.min(current + 1, steps.length - 1))
+  }
   return (
     <>
       <form className="survey-form" onSubmit={handleSubmit((v) => onSave(v, true))}>
-        <ActionBar saving={saving} onSaveDraft={() => { handleSubmit((v) => onSave(v, false))() }} translations={translations} />
+        <ActionBar saving={saving} onSaveDraft={() => { void onSave(getValues(), false) }} translations={translations} />
+        <div className="survey-stepper" aria-label="ขั้นตอนแบบสำรวจ">
+          <div className="survey-stepper-count">ขั้นตอนที่ {step + 1} จาก {steps.length}</div>
+          <div className="survey-stepper-title">{steps[step].title}</div>
+          <nav className="survey-stepper-nav" aria-label="เลือกหัวข้อแบบสำรวจ">{steps.map((item, index) => <button type="button" key={item.title} aria-current={step === index ? 'step' : undefined} onClick={() => setStep(index)} className={step === index ? 'is-current' : ''}><span>{index + 1}</span>{item.title}</button>)}</nav>
+        </div>
 
-        <ProjectSection form={form} photos={photos} openCamera={camera.openCamera} translations={translations} />
-        <LocationSection locationValue={locationValue} updateLocation={updateLocation} picker={picker} postal={postal} translations={translations} />
-        <FcpSection form={form} photos={photos} openCamera={camera.openCamera} translations={translations} />
-        <EquipmentSection form={form} photos={photos} openCamera={camera.openCamera} isEditing={!!initial} translations={translations} />
-        <NotesSection form={form} translations={translations} />
+        {step === 0 && <ProjectSection form={form} photos={photos} openCamera={camera.openCamera} translations={translations} />}
+        {step === 1 && <LocationSection locationValue={locationValue} updateLocation={updateLocation} picker={picker} postal={postal} translations={translations} />}
+        {step === 2 && <FcpSection form={form} photos={photos} openCamera={camera.openCamera} translations={translations} />}
+        {step === 3 && <EquipmentSection form={form} photos={photos} openCamera={camera.openCamera} isEditing={!!initial} translations={translations} />}
+        {step === 4 && <NotesSection form={form} translations={translations} />}
+        <div className="survey-stepper-actions">
+          <button type="button" className="dms-back-btn" disabled={step === 0} onClick={() => setStep((current) => Math.max(current - 1, 0))}>ย้อนกลับ</button>
+          {step < steps.length - 1
+            ? <button type="button" className="dms-create-btn" onClick={() => void next()}>ถัดไป</button>
+            : <span className="survey-step-complete">ครบทุกหัวข้อแล้ว · กด “ส่ง” ด้านบนเพื่อส่งแบบสำรวจ</span>}
+        </div>
       </form>
 
       <CameraOverlay

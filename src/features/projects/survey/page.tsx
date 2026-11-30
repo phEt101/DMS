@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import * as RadixDialog from '@radix-ui/react-dialog'
 import SurveyForm from './components/survey-form'
 import SurveyDetail from './components/survey-detail'
+import SurveyCreatorProfile from './components/survey-creator-profile'
 import SurveyFilter, { type SurveyStatusFilter } from './components/survey-filter'
 import type { Survey } from './types'
 import * as RadixMenu from '@radix-ui/react-dropdown-menu'
@@ -13,7 +14,7 @@ import {
 import { PaginationFooter } from '../../../components/pagination-footer'
 import ConfirmDialog from '../../../components/confirm-dialog'
 import { useToast } from '../../../components/toast-provider'
-import { FaEllipsis, FaFileLines, FaPen, FaTrashCan } from 'react-icons/fa6'
+import { FaEllipsis, FaFileLines, FaPen, FaPlus, FaTrashCan } from 'react-icons/fa6'
 
 /** แปลงเฉพาะวันที่ เช่น 2026-10-08 -> 08/10/2569 (ไม่มีค่า = คืนสตริงว่าง) */
 
@@ -41,6 +42,13 @@ function mapSurvey(r: any): Survey {
     surveyNo: r.surveyNo ?? r.survey_no ?? null,
     createdAt: r.createdAt ?? r.created_at,
     updatedAt: r.updatedAt ?? r.updated_at,
+    creatorName: r.creatorName ?? r.creator_name ?? null,
+    surveyedBy: r.surveyedBy ?? r.surveyed_by ?? null,
+    creatorEmail: r.creatorEmail ?? r.creator_email ?? null,
+    creatorPhone: r.creatorPhone ?? r.creator_phone ?? null,
+    creatorDepartment: r.creatorDepartment ?? r.creator_department ?? null,
+    creatorRole: r.creatorRole ?? r.creator_role ?? null,
+    creatorAvatarUrl: r.creatorAvatarUrl ?? r.creator_avatar_url ?? null,
     status: r.status,
     surveyDate: r.surveyDate ?? r.survey_date ?? '',
     projectName: r.projectName ?? r.project_name ?? '',
@@ -128,6 +136,7 @@ class ErrorBoundary extends React.Component<any, { error: Error | null, info?: a
 }
 
 import type { Language, Translations } from '../../../locales'
+import '../../doc/documents.css'
 import './survey.css'
 
 export default function SurveyPage({ translations, language }: { translations: Translations, language: Language }) {
@@ -271,20 +280,20 @@ export default function SurveyPage({ translations, language }: { translations: T
 
   return (
     <ErrorBoundary>
-      <section className="feature-page feature-page--wide">
-        <p className="dms-kicker">{translations.features.projects.kicker}</p>
-        <div className="dms-title-row">
-          <div className="dms-title-block">
+      <section className="feature-page feature-page--wide documents-page survey-template-page">
+        <p className="feature-kicker">{translations.features.projects.kicker}</p>
+        <div className="documents-heading">
+          <div>
           <h1>{t.title ?? 'Fire Alarm Survey'}</h1>
-          <div className="dms-subtitle">{t.subtitle ?? 'Field technician checklist'}</div>
+          <span>{t.subtitle ?? 'Field technician checklist'}</span>
           </div>
           <div className="dms-title-search-row">
             <div className="dms-create-actions">
               <button
-                className="dms-create-btn"
+                className="documents-primary"
                 onClick={() => { setEditing(null); setModalOpen(true) }}
               >
-              {t.newSurvey ?? 'New Survey'}
+              <FaPlus /> {t.newSurvey ?? 'New Survey'}
               </button>
             </div>
           </div>
@@ -308,11 +317,11 @@ export default function SurveyPage({ translations, language }: { translations: T
             <div className="dms-project-empty"><div>{t.emptyList ?? 'No surveys found'}</div></div>
           ) : (
             viewMode === 'grid' ? (
-              <div className="dms-card-grid dms-survey-grid">
+              <div className="dms-card-grid dms-survey-grid documents-survey-grid">
                 {pageItems.map((s) => (
                   <article
                     key={s.id}
-                    className="dms-project-card"
+                    className="dms-project-card documents-survey-card"
                     tabIndex={0}
                     onClick={() => openDetailById(s.id)}
                     onKeyDown={(e) => {
@@ -331,6 +340,7 @@ export default function SurveyPage({ translations, language }: { translations: T
                     </div>
 
                     <h3 className="dms-card-name">{s.projectName || '(no name)'}</h3>
+                    <SurveyCreatorProfile survey={s} />
 
                     <div className="dms-card-foot">
                       {s.surveyDate ? <div className="dms-card-meta dms-card-date">{formatThaiDate(s.surveyDate)}</div> : null}
@@ -342,7 +352,7 @@ export default function SurveyPage({ translations, language }: { translations: T
               </div>
             ) : (
               <div className="dms-project-table-wrap">
-                <table className="dms-project-table">
+                <table className="dms-project-table documents-documents-table">
                   <thead>
                     <tr>
                       <th>ชื่อโครงการ</th>
@@ -350,6 +360,7 @@ export default function SurveyPage({ translations, language }: { translations: T
                       <th>วันที่สำรวจ</th>
                       <th>FCP</th>
                       <th>สถานะ</th>
+                      <th>ผู้เพิ่ม</th>
                       <th aria-label="actions" />
                     </tr>
                   </thead>
@@ -366,6 +377,7 @@ export default function SurveyPage({ translations, language }: { translations: T
                         <td className="dms-table-nowrap">{formatThaiDate(s.surveyDate)}</td>
                         <td>{s.fcpBrand ? `${s.fcpBrand} ${s.fcpModel || ''}`.trim() : ''}</td>
                         <td><span className={`dms-card-status is-${s.status}`}>{SURVEY_STATUS[s.status ?? ''] ?? s.status}</span></td>
+                        <td><SurveyCreatorProfile survey={s} compact /></td>
                         <td className="dms-table-menu-cell">
                           {renderMenu(s.id)}
                         </td>
@@ -428,14 +440,14 @@ export default function SurveyPage({ translations, language }: { translations: T
         />
         <RadixDialog.Root open={detailOpen} onOpenChange={setDetailOpen}>
           <RadixDialog.Portal>
-            <RadixDialog.Overlay className="modal-backdrop" />
-            <RadixDialog.Content className="dms-modal dms-create-doc-modal">
+            <RadixDialog.Overlay className="documents-modal-backdrop" />
+            <RadixDialog.Content className="dms-modal dms-create-doc-modal documents-detail-modal">
               <RadixDialog.Title className="dms-modal-title">Survey Detail</RadixDialog.Title>
               <RadixDialog.Description className="dms-modal-subtitle">Read-only view</RadixDialog.Description>
               <RadixDialog.Close asChild>
                 <button className="modal-close" aria-label="Close">×</button>
               </RadixDialog.Close>
-              <div className="dms-create-doc-body">
+              <div className="dms-create-doc-body documents-detail-body">
                 {detailSurvey ? (
                   <SurveyDetail
                     survey={detailSurvey}

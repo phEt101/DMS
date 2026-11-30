@@ -25,3 +25,7 @@ export async function deleteSurveyApi(id: number | string) {
 export async function listEquipmentTypes() {
   return request('/surveys/equipment-types/list')
 }
+
+export async function resolveGoogleMapsLink(url: string) {
+  return request(`/surveys/resolve-map-link?url=${encodeURIComponent(url)}`)
+}

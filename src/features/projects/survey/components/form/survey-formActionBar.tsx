@@ -56,30 +56,11 @@ export default function ActionBar({
       >
         {t.form?.actions?.saveDraft ?? 'Save draft'}
       </button>
-
       <button
         type="submit"
         className="dms-create-btn"
         disabled={saving}
-        style={{
-          minWidth: 140,
-          height: 44,
-          padding: '0 18px',
-          margin: 0,
-          boxSizing: 'border-box',
-          borderRadius: 12,
-          fontSize: 15,
-          fontWeight: 700,
-          lineHeight: 1,
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          background: '#5B46FF',
-          color: '#fff',
-          border: 'none',
-          boxShadow: '0 8px 20px rgba(91,70,255,0.24)',
-          cursor: saving ? 'not-allowed' : 'pointer',
-        }}
+        style={{ minWidth: 140, height: 44, padding: '0 18px', margin: 0, boxSizing: 'border-box', borderRadius: 12, fontSize: 15, fontWeight: 700, lineHeight: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: '#5B46FF', color: '#fff', border: 'none', boxShadow: '0 8px 20px rgba(91,70,255,0.24)', cursor: saving ? 'not-allowed' : 'pointer' }}
       >
         {t.form?.actions?.submit ?? 'Submit'}
       </button>

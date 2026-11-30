@@ -34,6 +34,12 @@ export interface Survey {
   visitType?: string
   notes?: string
   surveyedBy?: number | null
+  creatorName?: string | null
+  creatorEmail?: string | null
+  creatorPhone?: string | null
+  creatorDepartment?: string | null
+  creatorRole?: string | null
+  creatorAvatarUrl?: string | null
   submittedAt?: string | null
 
   // contacts
@@ -73,5 +79,6 @@ export interface Survey {
     postalCode?: string | null
     postalCodeId?: number | null
     country?: string | null
+    googleMapsUrl?: string | null
   }
 }

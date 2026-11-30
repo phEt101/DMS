@@ -58,6 +58,7 @@ export function buildBodyPayload(payload: any): any {
       postalCode: payload.location.postalCode,
       postalCodeId: (payload.location as any).postalCodeId ?? null,
       country: payload.location.country ?? 'TH',
+      googleMapsUrl: payload.location.googleMapsUrl ?? null,
     } : undefined,
     // normalize fcp power status on client to avoid sending unexpected values to server
     fcp: payload.fcpBrand || payload.fcpModel || payload.fcpType || payload.fcpMaterial || payload.fcpStatus || payload.fcpOverview || payload.fcpNameplate || payload.fcpInside ? {

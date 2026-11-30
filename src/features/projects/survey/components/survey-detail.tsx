@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import * as RadixDialog from '@radix-ui/react-dialog'
 import type { Survey } from '../types'
+import SurveyCreatorProfile from './survey-creator-profile'
 import { MapContainer, TileLayer, Marker } from 'react-leaflet'
 import L from 'leaflet'
 import { formatCountry } from './form/utils'
@@ -25,24 +26,13 @@ const isEmpty = (v: unknown) =>
   v === undefined || v === null || v === '' || (typeof v === 'number' && Number.isNaN(v))
 
 // สไตล์ของค่าที่แสดง (read-only) ให้หน้าตาคล้ายช่องกรอกในฟอร์ม
-const valueBox: React.CSSProperties = {
-  background: '#f6f7f9',
-  border: '1px solid #e5e7eb',
-  borderRadius: 8,
-  padding: '10px 12px',
-  minHeight: 20,
-  fontSize: 14,
-  lineHeight: 1.4,
-  wordBreak: 'break-word',
-}
-
 /** ไม่มีข้อมูล = ไม่แสดงช่องนั้นเลย (ไม่มี "-") */
 function Field({ label, value, full }: { label: string; value?: React.ReactNode; full?: boolean }) {
   if (isEmpty(value)) return null
   return (
-    <div className={`dms-form-field${full ? ' dms-form-field--full' : ''}`}>
+    <div className={`dms-form-field documents-readonly-field${full ? ' dms-form-field--full' : ''}`}>
       <span className="dms-form-label">{label}</span>
-      <div style={valueBox}>{value}</div>
+      <div className="documents-readonly-value">{value}</div>
     </div>
   )
 }
@@ -108,11 +98,12 @@ export default function SurveyDetail({ survey, onClose: _onClose, onEdit, transl
   return (
     <div>
       {/* Header */}
-      <div className="dms-card-head" style={{ alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+      <div className="dms-card-head documents-detail-header" style={{ alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
         <div>
           <h2 style={{ margin: 0 }}>{survey.projectName || (t.detail?.noProjectName ?? '(No project name)')}</h2>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 4 }}>
             {survey.surveyDate ? <small className="dms-card-date">{(t.detail?.surveyDateLabel ?? 'Survey date')} {formatDate(survey.surveyDate)}</small> : null}
+            <SurveyCreatorProfile survey={survey} compact />
             {(() => {
               const statusKey = survey.status ?? ''
               const statusLabel = t.status?.[statusKey] ?? statusKey
@@ -129,7 +120,7 @@ export default function SurveyDetail({ survey, onClose: _onClose, onEdit, transl
       </div>
 
       {/* Project information */}
-      <section className="dms-pm-create-section" style={{ marginTop: 12 }}>
+      <section className="dms-pm-create-section documents-detail-section" style={{ marginTop: 12 }}>
         <h3>{t.form?.section?.projectInfo ?? 'Project information'}</h3>
         <Field label={t.form?.field?.projectName ?? 'Project / Building'} value={survey.projectName} full />
         <div className="dms-pm-create-grid">
@@ -157,7 +148,7 @@ export default function SurveyDetail({ survey, onClose: _onClose, onEdit, transl
 
       {/* Project location */}
       {loc && (hasCoord || hasAddress) ? (
-        <section className="dms-pm-create-section" style={{ marginTop: 12 }}>
+        <section className="dms-pm-create-section documents-detail-section" style={{ marginTop: 12 }}>
           <h3>{t.form?.section?.location ?? 'Project location'}</h3>
           {hasCoord ? (
             <div style={{ height: 280, borderRadius: 8, overflow: 'hidden', marginBottom: 12 }}>
@@ -189,7 +180,7 @@ export default function SurveyDetail({ survey, onClose: _onClose, onEdit, transl
 
       {/* FCP */}
       {hasFcp ? (
-        <section className="dms-pm-create-section" style={{ marginTop: 12 }}>
+        <section className="dms-pm-create-section documents-detail-section" style={{ marginTop: 12 }}>
           <h3>{t.form?.section?.fcp ?? 'Fire Alarm Control Panel (FCP)'}</h3>
           <div className="dms-pm-create-grid">
             <Field label={t.form?.field?.fcpBrand ?? 'FCP brand'} value={survey.fcpBrand} />
@@ -218,7 +209,7 @@ export default function SurveyDetail({ survey, onClose: _onClose, onEdit, transl
 
       {/* Equipment */}
       {equipment.length > 0 ? (
-        <section className="dms-pm-create-section" style={{ marginTop: 12 }}>
+        <section className="dms-pm-create-section documents-detail-section" style={{ marginTop: 12 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
             <h3 style={{ margin: 0 }}>{t.form?.section?.equipment ?? 'Equipment Checklist'}</h3>
             <small className="dms-form-help">{(t.form?.help?.equipmentCount ?? 'Has {have} / {total} items').replace('{have}', String(haveCount)).replace('{total}', String(equipment.length))}</small>
@@ -261,7 +252,7 @@ export default function SurveyDetail({ survey, onClose: _onClose, onEdit, transl
 
       {/* Notes */}
       {survey.notes ? (
-        <section className="dms-pm-create-section" style={{ marginTop: 12 }}>
+        <section className="dms-pm-create-section documents-detail-section" style={{ marginTop: 12 }}>
           <h3>{t.form?.section?.notes ?? 'Notes'}</h3>
           <div style={{ ...valueBox, whiteSpace: 'pre-wrap' }}>{survey.notes}</div>
         </section>

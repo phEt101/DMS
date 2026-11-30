@@ -42,7 +42,7 @@ export default function LocationSection({
     <section className={`dms-pm-create-section ${className ?? ''}`.trim()}>
       <h3>{sectionTitle ?? t.form?.section?.location ?? 'Project location'}</h3>
 
-      <MapPicker picker={picker} translations={translations} height={mapHeight} />
+      <MapPicker picker={picker} translations={translations} height={mapHeight} mapUrl={locationValue?.googleMapsUrl ?? ''} onMapUrlChange={(googleMapsUrl) => updateLocation({ googleMapsUrl })} />
 
       <div style={{ display: 'flex', gap: 8, marginTop: 8, alignItems: 'center' }}>
         <button type="button" className="dms-create-btn" onClick={() => void confirmLocation()} disabled={!tempPos}>{t.form?.actions?.chooseLocation ?? 'Choose this location'}</button>
@@ -50,13 +50,23 @@ export default function LocationSection({
           type="button"
           className="dms-back-btn"
           onClick={() => {
+            const mapUrl = String(locationValue?.googleMapsUrl ?? '').trim()
+            if (mapUrl) {
+              try {
+                const url = new URL(mapUrl)
+                if (url.protocol === 'https:' && /(^|\.)google\.[^/]+$|(^|\.)goo\.gl$|(^|\.)maps\.app$/.test(url.hostname)) {
+                  window.open(url.toString(), '_blank', 'noopener,noreferrer')
+                  return
+                }
+              } catch { /* fallback to coordinates */ }
+            }
             const lat = tempPos ? tempPos.lat : locationValue?.latitude
             const lng = tempPos ? tempPos.lng : locationValue?.longitude
             if (!lat || !lng) return
-            window.open(`https://www.google.com/maps/search/?api=1&query=${lat},${lng}`, '_blank')
+            window.open(`https://www.google.com/maps/search/?api=1&query=${lat},${lng}`, '_blank', 'noopener,noreferrer')
           }}
-          disabled={!tempPos && !hasSavedCoords}
-        >{t.form?.actions?.openInMaps ?? 'Open in Google Maps'}</button>
+          disabled={!locationValue?.googleMapsUrl && !tempPos && !hasSavedCoords}
+        >{locationValue?.googleMapsUrl ? 'เปิดลิงก์แผนที่' : (t.form?.actions?.openInMaps ?? 'Open in Google Maps')}</button>
       </div>
 
       {/* editable address fields */}

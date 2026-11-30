@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import * as RadixSelect from '@radix-ui/react-select'
-import { FaFilter, FaList, FaTableCellsLarge, FaMagnifyingGlass } from 'react-icons/fa6'
+import { FaFileLines, FaFilter, FaList, FaTableCellsLarge, FaMagnifyingGlass } from 'react-icons/fa6'
 
 export type SurveyStatusFilter = '' | 'draft' | 'submitted'
 
@@ -43,23 +43,23 @@ export default function SurveyFilter({
   const t = translations?.features?.survey ?? {}
 
   return (
-    <div className="dms-filter-wrap" ref={wrapRef} style={{ marginBottom: 12 }}>
-      <div className="dms-survey-filter-row">
-        <div className="dms-search-wrap">
-          <FaMagnifyingGlass className="dms-search-icon" />
+    <div className="documents-filter-wrap" ref={wrapRef}>
+      <div className="documents-tools documents-filter-row">
+        <label className="documents-search">
+          <FaMagnifyingGlass />
           <input
             type="text"
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder={t.searchPlaceholder ?? 'Search project name'}
           />
-        </div>
+        </label>
 
-        <div className="dms-survey-filter-tools">
-          <div style={{ display: 'inline-flex', gap: 6, padding: 6, borderRadius: 10, background: '#fff', boxShadow: '0 1px 2px rgba(0,0,0,0.03)' }}>
+        <div className="documents-filter-tools">
+          <div className="documents-view-toggle">
             <button
               type="button"
-              className={`dms-tool-btn ${viewMode === 'grid' ? 'is-active' : ''}`}
+              aria-pressed={viewMode === 'grid'}
               onClick={() => onViewModeChange('grid')}
               aria-label="Grid view"
             >
@@ -67,7 +67,7 @@ export default function SurveyFilter({
             </button>
             <button
               type="button"
-              className={`dms-tool-btn ${viewMode === 'list' ? 'is-active' : ''}`}
+              aria-pressed={viewMode === 'list'}
               onClick={() => onViewModeChange('list')}
               aria-label="List view"
             >
@@ -77,7 +77,7 @@ export default function SurveyFilter({
 
           <button
             type="button"
-            className={`dms-tool-btn ${draftStatus ? 'is-active' : ''}`}
+            className={`documents-filter-trigger ${draftStatus ? 'is-active' : ''}`}
             onClick={() => setOpen((v) => !v)}
             aria-expanded={open}
             aria-controls="survey-filter-panel"
@@ -85,20 +85,17 @@ export default function SurveyFilter({
             <FaFilter /> {t.filter?.label ?? 'Filter'}{draftStatus ? ` (${activeCount})` : ''}
           </button>
 
-          <div className="dms-stats-group">
-            <div className="dms-stats-pill">{(t.records ?? '{count} records').replace('{count}', String(total))}</div>
-          </div>
+          <div className="documents-stat"><FaFileLines /> {(t.records ?? '{count} records').replace('{count}', String(total))}</div>
         </div>
       </div>
 
       {open && (
         <form
           id="survey-filter-panel"
-          className="dms-filter-panel"
+          className="documents-filter-panel"
           onSubmit={(e) => { e.preventDefault(); onStatusChange(draftStatus); setOpen(false) }}
-          style={{ marginTop: 8 }}
         >
-          <label className="dms-filter-field">
+          <label className="documents-filter-field">
             <span>{t.filter?.statusLabel ?? 'Status'}</span>
             <RadixSelect.Root value={draftStatus || 'all'} onValueChange={(v) => setDraftStatus(v === 'all' ? '' : (v as SurveyStatusFilter))}>
               <RadixSelect.Trigger className="radix-pagination-trigger dms-filter-select-trigger" aria-label={t.filter?.statusLabel ?? 'Status'}>
@@ -124,15 +121,15 @@ export default function SurveyFilter({
             </RadixSelect.Root>
           </label>
 
-          <div className="dms-filter-actions">
+          <div className="documents-filter-actions">
             <button
               type="button"
-              className="dms-filter-reset"
+              className="documents-filter-reset"
               onClick={() => { setDraftStatus(''); onStatusChange(''); setOpen(false) }}
             >
               {t.filter?.clear ?? 'Clear'}
             </button>
-            <button type="submit" className="dms-filter-apply">{t.filter?.apply ?? 'Apply'}</button>
+            <button type="submit" className="documents-filter-apply">{t.filter?.apply ?? 'Apply'}</button>
           </div>
         </form>
       )}
