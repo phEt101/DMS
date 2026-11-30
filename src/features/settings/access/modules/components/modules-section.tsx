@@ -2,6 +2,7 @@ import { type DragEvent, type SyntheticEvent, useCallback, useEffect, useState }
 import { FaGripVertical } from "react-icons/fa6";
 import type { Translations } from "../../../../../locales";
 import { PaginationFooter } from "../../../../../components/pagination-footer";
+import { useConfirmDialog } from "../../../../../components/confirm-dialog-provider";
 import { useErrorToast } from "../../../../../components/toast-provider";
 import { useAuth } from "../../../../auth/hooks/use-auth";
 import { hasPermission } from "../../../../auth/permissions";
@@ -27,6 +28,7 @@ const emptyForm: PermissionModuleInput = {
 
 export function ModulesSection({ translations }: { translations: Translations }) {
   const settingsTranslations = translations.features.settingsUser;
+  const confirm = useConfirmDialog();
   const { user } = useAuth();
   const canCreate = Boolean(user && hasPermission(user, "เพิ่มโมดูล"));
   const canEdit = Boolean(user && hasPermission(user, "แก้ไขโมดูล"));
@@ -216,7 +218,7 @@ export function ModulesSection({ translations }: { translations: Translations })
   }
 
   async function remove(module: PermissionModule) {
-    if (!window.confirm(`${settingsTranslations.deleteConfirm} “${module.name}” ?`)) return;
+    if (!await confirm({ title: `${settingsTranslations.deleteConfirm} “${module.name}” ?`, confirmLabel: translations.common.actions.delete, cancelLabel: translations.common.actions.cancel })) return;
     try {
       await deletePermissionModule(module.id);
       await load();

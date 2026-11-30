@@ -10,6 +10,7 @@ import {
   type DepartmentInput,
 } from "../services/departments.service";
 import { PaginationFooter } from "../../../../../components/pagination-footer";
+import { useConfirmDialog } from "../../../../../components/confirm-dialog-provider";
 import { useErrorToast } from "../../../../../components/toast-provider";
 import { useAuth } from "../../../../auth/hooks/use-auth";
 import { hasAnyPermission } from "../../../../auth/permissions";
@@ -28,6 +29,7 @@ const emptyForm: DepartmentInput = {
 
 export function DepartmentsSection({ translations }: { translations: Translations }) {
   const settingsTranslations = translations.features.settingsUser;
+  const confirm = useConfirmDialog();
   const { user } = useAuth();
   const isAdmin = user?.role.name.trim().toLowerCase() === "admin";
   const canCreate = Boolean(user && hasAnyPermission(user, "เพิ่มแผนก", "จัดการแผนก"));
@@ -139,7 +141,7 @@ export function DepartmentsSection({ translations }: { translations: Translation
   }
 
   async function remove(item: Department) {
-    if (!window.confirm(`${settingsTranslations.deleteConfirm} “${item.name}” ?`)) return;
+    if (!await confirm({ title: `${settingsTranslations.deleteConfirm} “${item.name}” ?`, confirmLabel: translations.common.actions.delete, cancelLabel: translations.common.actions.cancel })) return;
     try {
       await deleteDepartment(item.id);
       await load();
@@ -172,7 +174,7 @@ export function DepartmentsSection({ translations }: { translations: Translation
       .replace("{company}", company.name)
       .replace("{departmentCount}", String(departmentIds.length))
       .replace("{moduleCount}", String(moduleIds.length));
-    if (!window.confirm(confirmation)) return;
+    if (!await confirm({ title: confirmation, confirmLabel: translations.common.actions.confirm, cancelLabel: translations.common.actions.cancel })) return;
 
     setBulkSaving(true);
     setError("");

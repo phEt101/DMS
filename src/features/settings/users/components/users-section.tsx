@@ -18,6 +18,7 @@ import {
 import { listRoles, type Role } from "../../access/roles/services/roles.service";
 import { listCompanies, type Company } from "../../access/companies/services/companies.service";
 import { PaginationFooter } from "../../../../components/pagination-footer";
+import { useConfirmDialog } from "../../../../components/confirm-dialog-provider";
 import { useErrorToast } from "../../../../components/toast-provider";
 import { useAuth } from "../../../auth/hooks/use-auth";
 import { ActiveStatusControl } from "../../components/active-status-control";
@@ -49,6 +50,7 @@ function initials(name: string) {
 
 export function UsersSection({ translations }: { translations: Translations }) {
   const settingsTranslations = translations.features.settingsUser;
+  const confirm = useConfirmDialog();
   const { user: authenticatedUser, refreshUser } = useAuth();
   const isAdmin = authenticatedUser?.role.name.trim().toLowerCase() === "admin";
   const canCreate = Boolean(authenticatedUser && hasPermission(authenticatedUser, "สร้างผู้ใช้งาน"));
@@ -196,7 +198,7 @@ export function UsersSection({ translations }: { translations: Translations }) {
   }
 
   async function remove(user: User) {
-    if (!window.confirm(`${settingsTranslations.deleteConfirm} “${user.name}” ?`)) return;
+    if (!await confirm({ title: `${settingsTranslations.deleteConfirm} “${user.name}” ?`, confirmLabel: translations.common.actions.delete, cancelLabel: translations.common.actions.cancel })) return;
     setError("");
     try {
       await deleteUser(user.id);
@@ -445,10 +447,11 @@ function UserFormModal({
   isAdmin: boolean;
 }) {
   const settingsTranslations = translations.features.settingsUser;
+  const confirm = useConfirmDialog();
   const [avatarPreview, setAvatarPreview] = useState<string | null>(editing?.avatarUrl ?? null);
   const canRemoveAvatar = Boolean(editing?.avatarUrl) && (authenticatedUserId === editing?.id || canEdit);
   async function removeAvatarFor(id: number) {
-    if (!window.confirm(settingsTranslations.avatarRemove)) return;
+    if (!await confirm({ title: settingsTranslations.avatarRemove, confirmLabel: translations.common.actions.delete, cancelLabel: translations.common.actions.cancel })) return;
     try {
       await deleteUserAvatar(id);
       onPickAvatar(null);

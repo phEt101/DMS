@@ -14,6 +14,7 @@
     "actions": {
       "edit": "แก้ไข",
       "delete": "ลบ",
+      "confirm": "ยืนยัน",
       "cancel": "ยกเลิก",
       "save": "บันทึก",
       "close": "ปิด",

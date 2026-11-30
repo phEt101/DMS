@@ -14,6 +14,7 @@
     "actions": {
       "edit": "Edit",
       "delete": "Delete",
+      "confirm": "Confirm",
       "cancel": "Cancel",
       "save": "Save",
       "close": "Close",

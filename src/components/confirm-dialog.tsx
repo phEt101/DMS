@@ -116,7 +116,7 @@ function CloseIcon() {
 }
 
 const styles = `
-.cd-overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, .45); backdrop-filter: blur(4px); z-index: 1300; animation: cd-fade-in 160ms ease-out; }
+.cd-overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, .45); backdrop-filter: blur(4px); z-index: 11000; animation: cd-fade-in 160ms ease-out; }
 .cd-content {
   --cd-bg: #fff; --cd-border: #e5e7eb; --cd-title: #0f172a; --cd-text: #64748b;
   --cd-accent: #2563eb; --cd-accent-hover: #1d4ed8; --cd-accent-soft: #dbeafe;
@@ -125,7 +125,7 @@ const styles = `
   width: calc(100vw - 32px); max-width: 460px; padding: 24px; background: var(--cd-bg);
   border: 1px solid var(--cd-border); border-radius: 16px;
   box-shadow: 0 24px 48px -12px rgba(15, 23, 42, .28), 0 4px 12px rgba(15, 23, 42, .08);
-  z-index: 1301; animation: cd-pop-in 180ms cubic-bezier(.16, 1, .3, 1);
+  z-index: 11001; animation: cd-pop-in 180ms cubic-bezier(.16, 1, .3, 1);
 }
 .cd-content[data-variant='danger'] { --cd-accent: #dc2626; --cd-accent-hover: #b91c1c; --cd-accent-soft: #fee2e2; }
 .cd-content:focus { outline: none; }

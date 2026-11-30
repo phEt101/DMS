@@ -1,6 +1,7 @@
 import { type SyntheticEvent, useCallback, useEffect, useState } from 'react'
 import type { Translations } from '../../../../../locales'
 import { PaginationFooter } from '../../../../../components/pagination-footer'
+import { useConfirmDialog } from '../../../../../components/confirm-dialog-provider'
 import { useErrorToast } from '../../../../../components/toast-provider'
 import { useAuth } from '../../../../auth/hooks/use-auth'
 import { hasAnyPermission } from '../../../../auth/permissions'
@@ -11,6 +12,7 @@ const blankForm: CompanyInput = { name: '', logoUrl: '', isActive: true }
 
 export function CompaniesSection({ translations }: { translations: Translations }) {
   const copy = translations.features.settingsUser
+  const confirm = useConfirmDialog()
   const { user, refreshUser } = useAuth()
   const canCreate = Boolean(user && hasAnyPermission(user, 'เพิ่มบริษัท', 'จัดการบริษัท'))
   const canEdit = Boolean(user && hasAnyPermission(user, 'แก้ไขบริษัท', 'จัดการบริษัท'))
@@ -62,7 +64,7 @@ export function CompaniesSection({ translations }: { translations: Translations 
     finally { setSaving(false) }
   }
   async function remove(company: Company) {
-    if (!window.confirm(`${copy.deleteCompanyConfirm} “${company.name}” ?`)) return
+    if (!await confirm({ title: `${copy.deleteCompanyConfirm} “${company.name}” ?`, confirmLabel: translations.common.actions.delete, cancelLabel: translations.common.actions.cancel })) return
     setError('')
     try { await deleteCompany(company.id); await load() }
     catch (caught) { setError(caught instanceof Error ? caught.message : copy.deleteCompanyError) }

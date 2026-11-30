@@ -1,6 +1,7 @@
 import { type SyntheticEvent, useCallback, useEffect, useState } from "react";
 import type { Translations } from "../../../../../locales";
 import { PaginationFooter } from "../../../../../components/pagination-footer";
+import { useConfirmDialog } from "../../../../../components/confirm-dialog-provider";
 import {
   createRole,
   deleteRole,
@@ -75,13 +76,18 @@ function PermissionSelectionToggle({
   label,
   onChange,
   confirmMessage,
+  confirmLabel,
+  cancelLabel,
 }: {
   ids: number[];
   selectedIds: number[];
   label: string;
   onChange: (ids: number[]) => void;
   confirmMessage?: string;
+  confirmLabel: string;
+  cancelLabel: string;
 }) {
+  const confirm = useConfirmDialog();
   const selectedCount = ids.filter((id) => selectedIds.includes(id)).length;
   const allSelected = ids.length > 0 && selectedCount === ids.length;
 
@@ -95,12 +101,12 @@ function PermissionSelectionToggle({
           if (input) input.indeterminate = selectedCount > 0 && !allSelected;
         }}
         onChange={() => {
-          if (!allSelected && confirmMessage && !window.confirm(confirmMessage)) return;
-          onChange(
-            allSelected
+          void (async () => {
+            if (!allSelected && confirmMessage && !await confirm({ title: confirmMessage, confirmLabel, cancelLabel })) return;
+            onChange(allSelected
               ? selectedIds.filter((id) => !ids.includes(id))
-              : [...new Set([...selectedIds, ...ids])],
-          );
+              : [...new Set([...selectedIds, ...ids])]);
+          })();
         }}
       />
       <span>{label}</span>
@@ -115,6 +121,8 @@ function PermissionModuleSelector({
   permissionModules,
   selectedIds,
   settingsTranslations,
+  confirmLabel,
+  cancelLabel,
   onTogglePermission,
   onChangeSelection,
 }: {
@@ -123,6 +131,8 @@ function PermissionModuleSelector({
   permissionModules: PermissionModule[];
   selectedIds: number[];
   settingsTranslations: Translations["features"]["settingsUser"];
+  confirmLabel: string;
+  cancelLabel: string;
   onTogglePermission: (permissionId: number) => void;
   onChangeSelection: (permissionIds: number[]) => void;
 }) {
@@ -157,6 +167,8 @@ function PermissionModuleSelector({
           selectedIds={selectedIds}
           label={settingsTranslations.selectAllPermissions}
           confirmMessage={settingsTranslations.confirmSelectAllPermissions}
+          confirmLabel={confirmLabel}
+          cancelLabel={cancelLabel}
           onChange={onChangeSelection}
         />
       </div>
@@ -179,6 +191,8 @@ function PermissionModuleSelector({
                       ids={activeIds}
                       selectedIds={selectedIds}
                       label={query ? settingsTranslations.selectAllMatchingPermissions : settingsTranslations.selectAllModule}
+                      confirmLabel={confirmLabel}
+                      cancelLabel={cancelLabel}
                       onChange={onChangeSelection}
                     />
                   </div>
@@ -209,6 +223,7 @@ function PermissionModuleSelector({
 
 export function RolesSection({ translations }: { translations: Translations }) {
   const settingsTranslations = translations.features.settingsUser;
+  const confirm = useConfirmDialog();
   const { user } = useAuth();
   const canCreate = Boolean(user && hasAnyPermission(user, "เพิ่มบทบาท", "จัดการบทบาทและสิทธิ์"));
   const canEdit = Boolean(user && hasAnyPermission(user, "แก้ไขบทบาทและสิทธิ์", "จัดการบทบาทและสิทธิ์"));
@@ -337,7 +352,7 @@ export function RolesSection({ translations }: { translations: Translations }) {
 
   async function removeRole(role: RoleDetails) {
     if (role.name.trim().toLowerCase() === "admin") return;
-    if (!window.confirm(`${settingsTranslations.deleteRoleConfirm} “${role.name}” ?`)) return;
+    if (!await confirm({ title: `${settingsTranslations.deleteRoleConfirm} “${role.name}” ?`, confirmLabel: translations.common.actions.delete, cancelLabel: translations.common.actions.cancel })) return;
 
     setSaving(true);
     setError("");
@@ -535,6 +550,8 @@ export function RolesSection({ translations }: { translations: Translations }) {
                   permissionModules={permissionModules}
                   selectedIds={form.permissionIds}
                   settingsTranslations={settingsTranslations}
+                  confirmLabel={translations.common.actions.confirm}
+                  cancelLabel={translations.common.actions.cancel}
                   onTogglePermission={togglePermission}
                   onChangeSelection={(permissionIds) => setForm((current) => ({ ...current, permissionIds }))}
                 />
@@ -668,6 +685,8 @@ export function RolesSection({ translations }: { translations: Translations }) {
                     permissionModules={permissionModules}
                     selectedIds={selectedPermissionIds}
                     settingsTranslations={settingsTranslations}
+                    confirmLabel={translations.common.actions.confirm}
+                    cancelLabel={translations.common.actions.cancel}
                     onTogglePermission={toggleSelectedPermission}
                     onChangeSelection={setSelectedPermissionIds}
                   />

@@ -254,7 +254,7 @@ export default function SurveyDetail({ survey, onClose: _onClose, onEdit, transl
       {survey.notes ? (
         <section className="dms-pm-create-section documents-detail-section" style={{ marginTop: 12 }}>
           <h3>{t.form?.section?.notes ?? 'Notes'}</h3>
-          <div style={{ ...valueBox, whiteSpace: 'pre-wrap' }}>{survey.notes}</div>
+          <div className="documents-readonly-value" style={{ whiteSpace: 'pre-wrap' }}>{survey.notes}</div>
         </section>
       ) : null}
 

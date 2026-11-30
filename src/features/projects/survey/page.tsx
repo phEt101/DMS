@@ -201,12 +201,12 @@ export default function SurveyPage({ translations, language }: { translations: T
   async function openDetailById(id: string) {
     try {
       const res: any = await getSurvey(id)
-      if (!res) { alert('Survey not found'); return }
+      if (!res) { showToast(language === 'th' ? 'ไม่พบแบบสำรวจ' : 'Survey not found', 'error'); return }
       setDetailSurvey(mapSurvey(res))
       setDetailOpen(true)
     } catch (e) {
       console.error('fetch detail failed', e)
-      alert('Failed to load survey detail')
+      showToast(language === 'th' ? 'โหลดรายละเอียดแบบสำรวจไม่สำเร็จ' : 'Failed to load survey details', 'error')
     }
   }
 
@@ -214,12 +214,12 @@ export default function SurveyPage({ translations, language }: { translations: T
   async function openEditById(id: string) {
     try {
       const res: any = await getSurvey(id)
-      if (!res) { alert('Survey not found'); return }
+      if (!res) { showToast(language === 'th' ? 'ไม่พบแบบสำรวจ' : 'Survey not found', 'error'); return }
       setEditing(mapSurvey(res))
       setModalOpen(true)
     } catch (err) {
       console.error('fetch for edit failed', err)
-      alert('Failed to load survey for editing')
+      showToast(language === 'th' ? 'โหลดแบบสำรวจเพื่อแก้ไขไม่สำเร็จ' : 'Failed to load survey for editing', 'error')
     }
   }
 

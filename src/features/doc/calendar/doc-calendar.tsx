@@ -57,7 +57,7 @@ export default function DocCalendar({ documents, language, leaveTypes, onOpenLea
       const start = dateKey(item.publishedAt) || dateKey(item.createdAt)
       return { id: `announcement-${item.id}`, day: start, end: dateKey(item.expiresAt) || start, kind: 'announcement' as const, title: item.title, detail: item.summary || (language === 'th' ? 'ประกาศ' : 'Announcement'), announcement: item }
     }).filter((event) => event.day),
-  ].filter((event) => event.day))
+  ].filter((event) => event.day), [documents, leaveTypes, language, announcements])
 
   const monthStart = month
   const firstCell = addDays(monthStart, -mondayFirstOffset(monthStart))
@@ -95,7 +95,7 @@ export default function DocCalendar({ documents, language, leaveTypes, onOpenLea
         const dayEvents = events.filter((event) => event.day <= day && event.end >= day)
         const inMonth = day.slice(0, 7) === month.slice(0, 7)
         return <button key={day} type="button" role="gridcell" aria-selected={selectedDay === day} onClick={() => setSelectedDay(day)} className={`doc-calendar-cell${inMonth ? '' : ' is-outside'}${today === day ? ' is-today' : ''}${selectedDay === day ? ' is-selected' : ''}`}>
-          <span className="doc-calendar-number">{new Intl.NumberFormat(language === 'th' ? 'th-TH' : 'en-GB', { timeZone: 'UTC' }).format(new Date(`${day}T12:00:00Z`).getUTCDate())}</span>
+          <span className="doc-calendar-number">{new Intl.NumberFormat(language === 'th' ? 'th-TH' : 'en-GB').format(new Date(`${day}T12:00:00Z`).getUTCDate())}</span>
           <span className="doc-calendar-dots">{dayEvents.slice(0, 4).map((event) => <i key={event.id} className={event.kind} title={event.title} />)}</span>
           {dayEvents.slice(0, 2).map((event) => <span key={event.id} className={`doc-calendar-chip ${event.kind}`}>{event.title}</span>)}
           {dayEvents.length > 2 && <small>+{dayEvents.length - 2}</small>}

@@ -2,12 +2,14 @@ import { useEffect, useMemo, useState } from 'react'
 import * as RadixDialog from '@radix-ui/react-dialog'
 import { FaMagnifyingGlass } from 'react-icons/fa6'
 import { PaginationFooter } from '../../../components/pagination-footer'
+import { useConfirmDialog } from '../../../components/confirm-dialog-provider'
 import { CM_STATUSES } from './constants'
 import { CmFormModal } from './components/cm-form-modal'
 import { loadCmProjects, saveCmProjects } from './services/cm-storage.service'
 import type { CmProject } from './types'
 
 export default function CmProjectsPage({ translations, language }: { translations?: any; language?: any }) {
+  const confirm = useConfirmDialog()
 	const [projects, setProjects] = useState<CmProject[]>(() => loadCmProjects())
 	const [detailOpen, setDetailOpen] = useState(false)
 	const [detailProject, setDetailProject] = useState<CmProject | null>(null)
@@ -21,8 +23,8 @@ export default function CmProjectsPage({ translations, language }: { translation
 
 	useEffect(() => { setProjects(loadCmProjects()) }, [])
 
-	const handleDelete = (id: string) => {
-		if (!confirm('ลบโครงการนี้?')) return
+	const handleDelete = async (id: string) => {
+		if (!await confirm({ title: 'ลบโครงการนี้?', confirmLabel: translations?.common?.actions?.delete ?? 'ลบ', cancelLabel: translations?.common?.actions?.cancel ?? 'ยกเลิก' })) return
 		const updated = projects.filter((p) => p.id !== id)
 		setProjects(updated)
 		saveCmProjects(updated)

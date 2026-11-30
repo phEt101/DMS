@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom'
 import App from './App'
 import { AuthProvider } from './features/auth/components/auth-provider'
 import { ToastProvider } from './components/toast-provider'
+import { ConfirmDialogProvider } from './components/confirm-dialog-provider'
 import './styles.css'
 
 const root = document.getElementById('root')
@@ -14,7 +15,9 @@ ReactDOM.createRoot(root).render(
     <BrowserRouter>
       <AuthProvider>
         <ToastProvider>
-          <App />
+          <ConfirmDialogProvider>
+            <App />
+          </ConfirmDialogProvider>
         </ToastProvider>
       </AuthProvider>
     </BrowserRouter>
