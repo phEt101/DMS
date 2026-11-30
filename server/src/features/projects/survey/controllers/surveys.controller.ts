@@ -304,13 +304,14 @@ async function insertEquipment(tx: any, surveyId: number, equipment: any[], file
 
 function missingForSubmit(data: any): string[] {
   const missing: string[] = []
+  const hasText = (value: unknown) => typeof value === 'string' && value.trim().length > 0
   if (!data.surveyDate) missing.push('surveyDate')
-  if (!data.projectName) missing.push('projectName')
+  if (!hasText(data.projectName)) missing.push('projectName')
   const contacts = Array.isArray(data.contacts) ? data.contacts : []
   const primary = contacts[0] || {}
-  if (!primary.name) missing.push('contacts[0].name')
-  if (!primary.phone) missing.push('contacts[0].phone')
-  if (!primary.position) missing.push('contacts[0].position')
+  if (!hasText(primary.name)) missing.push('contacts[0].name')
+  if (!hasText(primary.phone)) missing.push('contacts[0].phone')
+  if (!hasText(primary.position)) missing.push('contacts[0].position')
   return missing
 }
 

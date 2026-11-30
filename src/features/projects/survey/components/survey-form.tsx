@@ -29,7 +29,7 @@ export default function SurveyForm({
   language?: string
 }) {
   const form = useForm<Survey>({ defaultValues: getDefaultValues(initial) })
-  const { handleSubmit, setValue, getValues, watch, register, trigger } = form
+  const { handleSubmit, setValue, getValues, watch, register, trigger, getFieldState, setFocus } = form
   const [step, setStep] = useState(0)
 
   const locationValue = watch('location')
@@ -60,10 +60,20 @@ export default function SurveyForm({
   const next = async () => {
     const valid = await trigger(steps[step].fields as any)
     if (valid) setStep((current) => Math.min(current + 1, steps.length - 1))
+    else {
+      const invalidField = steps[step].fields.find((field) => getFieldState(field as any).invalid)
+      if (invalidField) setFocus(invalidField as any)
+    }
+  }
+  const handleInvalidSubmit = () => {
+    const requiredFields = steps[0].fields
+    const invalidField = requiredFields.find((field) => getFieldState(field as any).invalid)
+    setStep(0)
+    if (invalidField) window.setTimeout(() => setFocus(invalidField as any), 0)
   }
   return (
     <>
-      <form className="survey-form" onSubmit={handleSubmit((v) => onSave(v, true))}>
+      <form className="survey-form" onSubmit={handleSubmit((v) => onSave(v, true), handleInvalidSubmit)}>
         <ActionBar saving={saving} onSaveDraft={() => { void onSave(getValues(), false) }} translations={translations} />
         <div className="survey-stepper" aria-label="ขั้นตอนแบบสำรวจ">
           <div className="survey-stepper-count">ขั้นตอนที่ {step + 1} จาก {steps.length}</div>

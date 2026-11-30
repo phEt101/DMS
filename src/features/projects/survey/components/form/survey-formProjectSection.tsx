@@ -40,7 +40,7 @@ export default function ProjectSection({
       </label>
       <label className="dms-form-field">
         <span className="dms-form-label">{t.form?.field?.projectName ?? 'Project / Building'} <Required /></span>
-        <input className="dms-form-input" placeholder={t.form?.placeholder?.projectName ?? 'e.g. Head Office'} {...register('projectName', { required: true })} />
+        <input className="dms-form-input" placeholder={t.form?.placeholder?.projectName ?? 'e.g. Head Office'} {...register('projectName', { required: true, validate: (value) => Boolean(String(value ?? '').trim()) })} />
         <small className="dms-form-help">{t.form?.help?.projectName ?? 'Project or building name'}</small>
       </label>
       <div className="dms-pm-create-grid">
@@ -54,19 +54,19 @@ export default function ProjectSection({
       <div className="dms-pm-create-grid">
         <label className="dms-form-field">
           <span className="dms-form-label">{t.form?.field?.contactName ?? 'Contact (name)'} <Required /></span>
-          <input className="dms-form-input" placeholder={t.form?.placeholder?.contactName ?? 'e.g. John Doe'} {...register('contact1.name', { required: true })} />
+          <input className="dms-form-input" placeholder={t.form?.placeholder?.contactName ?? 'e.g. John Doe'} {...register('contact1.name', { required: true, validate: (value) => Boolean(String(value ?? '').trim()) })} />
           <small className="dms-form-help">{t.form?.help?.contactName ?? 'On-site contact person'}</small>
         </label>
         <label className="dms-form-field">
           <span className="dms-form-label">{t.form?.field?.contactPhone ?? 'Contact (phone)'} <Required /></span>
-          <input className="dms-form-input" placeholder={t.form?.placeholder?.contactPhone ?? 'e.g. 0812345678'} {...register('contact1.phone', { required: true })} />
+          <input className="dms-form-input" placeholder={t.form?.placeholder?.contactPhone ?? 'e.g. 0812345678'} {...register('contact1.phone', { required: true, validate: (value) => Boolean(String(value ?? '').trim()) })} />
           <small className="dms-form-help">{t.form?.help?.contactPhone ?? 'Reachable phone number'}</small>
         </label>
       </div>
       <div className="dms-pm-create-grid">
         <label className="dms-form-field">
           <span className="dms-form-label">{t.form?.field?.contactPosition ?? 'Position'} <Required /></span>
-          <input className="dms-form-input" placeholder={t.form?.placeholder?.contactPosition ?? 'e.g. Site Supervisor'} {...register('contact1.position', { required: true })} />
+          <input className="dms-form-input" placeholder={t.form?.placeholder?.contactPosition ?? 'e.g. Site Supervisor'} {...register('contact1.position', { required: true, validate: (value) => Boolean(String(value ?? '').trim()) })} />
           <small className="dms-form-help">{t.form?.help?.contactPosition ?? 'Position of contact person'}</small>
         </label>
         <label className="dms-form-field">
