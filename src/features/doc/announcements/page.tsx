@@ -13,7 +13,7 @@ import type { Language, Translations } from '../../../locales'
 import {
   announcementFileUrl, archiveAnnouncement, createAnnouncement, listAnnouncements,
   markAnnouncementRead, permanentlyDeleteAnnouncement, publishAnnouncement, type Announcement, type AnnouncementCategory,
-  type AnnouncementAttachment,
+  republishAnnouncement, type AnnouncementAttachment,
 } from './services/announcements.service'
 import './announcements.css'
 
@@ -54,6 +54,7 @@ export default function AnnouncementsPage({ translations, language }: Props) {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
   const [selected, setSelected] = useState<Announcement | null>(null)
+  const [editing, setEditing] = useState<Announcement | null>(null)
   const [composing, setComposing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [confirmation, setConfirmation] = useState<ConfirmationRequest | null>(null)
@@ -75,7 +76,10 @@ export default function AnnouncementsPage({ translations, language }: Props) {
     }
   }
 
-  useEffect(() => { void load() }, [])
+  useEffect(() => {
+    void load()
+    if (canManage) void load(true)
+  }, [canManage])
   useEffect(() => {
     const openRequested = () => {
       const announcementId = Number(sessionStorage.getItem(OPEN_ANNOUNCEMENT_KEY))
@@ -173,6 +177,23 @@ export default function AnnouncementsPage({ translations, language }: Props) {
     await save()
   }
 
+  const onRepublish = async (item: Announcement, fields: {
+    title: string; summary: string; content: string; category: AnnouncementCategory; expiresAt: string; files: File[]; removeFileIds: number[]
+  }) => {
+    try {
+      await republishAnnouncement(item.id, fields)
+      showToast(copy.messages.republished, 'success')
+      setEditing(null)
+      setSelected(null)
+      setFilter('all')
+      await Promise.all([load(), load(true)])
+      window.dispatchEvent(new Event('dms:announcement-data-changed'))
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : copy.errors.republish, 'error')
+      throw error
+    }
+  }
+
   const onPublish = (item: Announcement) => {
     setConfirmation({
       description: copy.publishConfirm.replace('{title}', item.title),
@@ -201,6 +222,7 @@ export default function AnnouncementsPage({ translations, language }: Props) {
         try {
           await archiveAnnouncement(item.id)
           setItems((current) => current.filter((entry) => entry.id !== item.id))
+          await load(true)
           if (item.status === 'published' && !item.isRead) setUnreadCount((count) => Math.max(0, count - 1))
           if (selected?.id === item.id) setSelected(null)
           showToast(copy.messages.archived, 'success')
@@ -350,6 +372,7 @@ export default function AnnouncementsPage({ translations, language }: Props) {
     </section>
 
     {composing && <ComposeDialog copy={copy} saving={saving} onClose={() => !saving && setComposing(false)} onSubmit={onCreate} />}
+    {editing && <EditAnnouncementDialog item={editing} copy={copy} onClose={() => setEditing(null)} onSubmit={(fields) => onRepublish(editing, fields)} />}
     {selected && <AnnouncementDialog
       item={selected}
       copy={copy}
@@ -359,6 +382,7 @@ export default function AnnouncementsPage({ translations, language }: Props) {
       onPublish={() => void onPublish(selected)}
       onArchive={() => void onArchive(selected)}
       onDelete={() => void onPermanentlyDelete(selected)}
+      onEdit={() => { setEditing(selected); setSelected(null) }}
     />}
     <ConfirmDialog
       open={confirmation !== null}
@@ -514,7 +538,84 @@ function ComposeDialog({ copy, saving, onClose, onSubmit }: {
   </div>, document.body)
 }
 
-function AnnouncementDialog({ item, copy, canManage, dateLabel, onClose, onPublish, onArchive, onDelete }: {
+function EditAnnouncementDialog({ item, copy, onClose, onSubmit }: {
+  item: Announcement
+  copy: any
+  onClose: () => void
+  onSubmit: (fields: { title: string; summary: string; content: string; category: AnnouncementCategory; expiresAt: string; files: File[]; removeFileIds: number[] }) => Promise<void>
+}) {
+  const [saving, setSaving] = useState(false)
+  const [removedFileIds, setRemovedFileIds] = useState<number[]>([])
+  const [newFiles, setNewFiles] = useState<File[]>([])
+  const fileInput = useRef<HTMLInputElement>(null)
+  const imageFiles = item.files.filter((file) => file.mimeType.startsWith('image/'))
+  const retainedFileCount = item.files.length - removedFileIds.length
+  const newFilePreviews = useMemo(() => newFiles.map((file) => ({ file, url: URL.createObjectURL(file) })), [newFiles])
+  useEffect(() => () => newFilePreviews.forEach(({ url }) => URL.revokeObjectURL(url)), [newFilePreviews])
+  const expiryDate = item.expiresAt?.slice(0, 10) ?? ''
+  const todayInBangkok = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok' }).format(new Date())
+  const defaultExpiryDate = expiryDate && expiryDate >= todayInBangkok ? expiryDate : ''
+  return createPortal(<div className="announcement-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) onClose() }}>
+    <section className="announcement-dialog announcement-compose-dialog" role="dialog" aria-modal="true" aria-labelledby="announcement-edit-title">
+      <header className="announcement-dialog-header">
+        <div><span className="announcement-dialog-icon"><FaBullhorn /></span><div><h2 id="announcement-edit-title">{copy.edit.title}</h2><p>{copy.edit.subtitle}</p></div></div>
+        <button type="button" className="announcement-dialog-close" onClick={onClose} aria-label={copy.close}><FaXmark /></button>
+      </header>
+      <form onSubmit={async (event) => {
+        event.preventDefault()
+        const data = new FormData(event.currentTarget)
+        setSaving(true)
+        try {
+          await onSubmit({
+          title: String(data.get('title') ?? '').trim(),
+          summary: String(data.get('summary') ?? '').trim(),
+          content: String(data.get('content') ?? '').trim(),
+          category: String(data.get('category') ?? 'general') as AnnouncementCategory,
+          expiresAt: String(data.get('expiresAt') ?? ''),
+          files: newFiles,
+          removeFileIds: removedFileIds,
+          })
+        } catch {
+          setSaving(false)
+        }
+      }}>
+        <div className="announcement-compose-body">
+          <label className="announcement-form-field"><span>{copy.compose.headline}<b>*</b></span><input name="title" required maxLength={200} defaultValue={item.title} /></label>
+          <div className="announcement-form-row">
+            <label className="announcement-form-field"><span>{copy.compose.category}<b>*</b></span><select name="category" defaultValue={item.category}>{CATEGORY_KEYS.map((category) => <option value={category} key={category}>{copy.categories[category]}</option>)}</select></label>
+            <label className="announcement-form-field"><span>{copy.compose.expiresAt}</span><input name="expiresAt" type="date" defaultValue={defaultExpiryDate} /></label>
+          </div>
+          <label className="announcement-form-field"><span>{copy.compose.summary}</span><input name="summary" maxLength={500} defaultValue={item.summary ?? ''} /></label>
+          <label className="announcement-form-field"><span>{copy.compose.content}<b>*</b></span><textarea name="content" required maxLength={60000} rows={7} defaultValue={item.content} /></label>
+          {imageFiles.length > 0 && <div className="announcement-form-field">
+            <span>{copy.edit.currentImages}</span>
+            <div className="announcement-edit-image-grid">
+              {imageFiles.map((file) => <div className={`announcement-edit-image${removedFileIds.includes(file.id) ? ' is-removed' : ''}`} key={file.id}>
+                <img src={announcementFileUrl(item.id, file.id, true)} alt="" />
+                <button type="button" onClick={() => setRemovedFileIds((current) => current.includes(file.id) ? current.filter((id) => id !== file.id) : [...current, file.id])} disabled={saving}>
+                  {removedFileIds.includes(file.id) ? copy.edit.restoreImage : copy.edit.removeImage}
+                </button>
+              </div>)}
+            </div>
+          </div>}
+          <div className="announcement-form-field">
+            <span>{copy.edit.addImages}</span>
+            <input ref={fileInput} className="announcement-file-input" type="file" multiple accept=".jpg,.jpeg,.png,.webp" onChange={(event) => { setNewFiles((current) => [...current, ...Array.from(event.target.files ?? [])]); event.currentTarget.value = '' }} />
+            <button type="button" className="announcement-file-dropzone announcement-edit-add-images" onClick={() => fileInput.current?.click()}><span><FaFileArrowUp /></span><b>{copy.edit.chooseImages}</b><small>{copy.edit.imagesLimit}</small></button>
+            {newFilePreviews.length > 0 && <div className="announcement-selected-files">{newFilePreviews.map(({ file, url }, index) => <div className="announcement-selected-file" key={`${file.name}-${index}`}><img src={url} alt="" /><span><b>{file.name}</b><small>{formatSize(file.size)}</small></span><button type="button" aria-label={copy.removeFile.replace('{name}', file.name)} onClick={() => setNewFiles((current) => current.filter((_, fileIndex) => fileIndex !== index))}><FaXmark /></button></div>)}</div>}
+          </div>
+          {retainedFileCount > 0 && <p className="announcement-edit-files-note">{copy.edit.attachmentsKept.replace('{count}', String(retainedFileCount))}</p>}
+        </div>
+        <footer className="announcement-dialog-footer">
+          <button type="button" className="announcement-secondary-button" onClick={onClose} disabled={saving}>{copy.cancel}</button>
+          <button type="submit" className="announcement-primary-button" disabled={saving}>{saving ? <><span className="announcement-button-spinner" /> {copy.saving}</> : <><FaCheck /> {copy.edit.republish}</>}</button>
+        </footer>
+      </form>
+    </section>
+  </div>, document.body)
+}
+
+function AnnouncementDialog({ item, copy, canManage, dateLabel, onClose, onPublish, onArchive, onDelete, onEdit }: {
   item: Announcement
   copy: any
   canManage: boolean
@@ -523,7 +624,9 @@ function AnnouncementDialog({ item, copy, canManage, dateLabel, onClose, onPubli
   onPublish: () => void
   onArchive: () => void
   onDelete: () => void
+  onEdit: () => void
 }) {
+  const [previewFile, setPreviewFile] = useState<AnnouncementAttachment | null>(null)
   return createPortal(<div className="announcement-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
     <section className="announcement-dialog announcement-detail-dialog" role="dialog" aria-modal="true" aria-labelledby="announcement-detail-title">
       <header className="announcement-detail-header">
@@ -541,31 +644,39 @@ function AnnouncementDialog({ item, copy, canManage, dateLabel, onClose, onPubli
         <p className="announcement-detail-content">{item.content}</p>
         {item.expiresAt && <div className="announcement-expiration-note"><FaCalendarDays /> {copy.validUntil.replace('{date}', dateLabel(item.expiresAt))}</div>}
         {item.files.length > 0 && <section className="announcement-detail-files">
-          <h3><FaPaperclip /> {copy.attachmentsHeading} <span>{item.files.length}</span></h3>
+          {item.files.some((file) => !file.mimeType.startsWith('image/')) && <h3><FaPaperclip /> {copy.attachmentsHeading}</h3>}
           <div className="announcement-detail-file-list">
-            {item.files.map((file) => <AttachmentItem key={file.id} announcementId={item.id} file={file} copy={copy} />)}
+            {item.files.map((file) => <AttachmentItem key={file.id} announcementId={item.id} file={file} copy={copy} onPreview={() => setPreviewFile(file)} />)}
           </div>
         </section>}
       </div>
       {canManage && <footer className="announcement-dialog-footer announcement-detail-footer">
         {item.status === 'archived'
-          ? <button type="button" className="announcement-permanent-delete-button" onClick={onDelete}><FaTrashCan /> {copy.permanentlyDelete}</button>
+          ? <><button type="button" className="announcement-primary-button" onClick={onEdit}><FaCheck /> {copy.edit.action}</button><button type="button" className="announcement-permanent-delete-button" onClick={onDelete}><FaTrashCan /> {copy.permanentlyDelete}</button></>
           : <button type="button" className="announcement-archive-button" onClick={onArchive}>{copy.archive}</button>}
         <span />
         {item.status === 'draft' && <button type="button" className="announcement-primary-button" onClick={onPublish}><FaCheck /> {copy.publish}</button>}
         <button type="button" className="announcement-secondary-button" onClick={onClose}>{copy.close}</button>
       </footer>}
     </section>
+    {previewFile && <div className="announcement-image-viewer" role="dialog" aria-modal="true" aria-label={previewFile.fileName} onMouseDown={(event) => { if (event.target === event.currentTarget) setPreviewFile(null) }}>
+      <header><span>{copy.openImage}</span><a href={announcementFileUrl(item.id, previewFile.id)} download={previewFile.fileName}><FaDownload /> {copy.download}</a><button type="button" aria-label={copy.close} onClick={() => setPreviewFile(null)}><FaXmark /></button></header>
+      <img src={announcementFileUrl(item.id, previewFile.id, true)} alt={previewFile.fileName} />
+    </div>}
   </div>, document.body)
 }
 
-function AttachmentItem({ announcementId, file, copy }: { announcementId: number; file: AnnouncementAttachment; copy: any }) {
+function AttachmentItem({ announcementId, file, copy, onPreview }: { announcementId: number; file: AnnouncementAttachment; copy: any; onPreview: () => void }) {
   const url = announcementFileUrl(announcementId, file.id, isPreviewable(file))
   const image = file.mimeType.startsWith('image/')
+  if (image) return <div className="announcement-detail-file is-image">
+    <button type="button" className="announcement-image-preview-button" onClick={onPreview} aria-label={copy.openImage}>
+      <img className="announcement-file-thumbnail" src={url} alt="" />
+    </button>
+    <a className="announcement-file-download" href={announcementFileUrl(announcementId, file.id)} download={file.fileName} aria-label={copy.download} title={copy.download}><FaDownload /></a>
+  </div>
   return <a className={`announcement-detail-file${image ? ' is-image' : ''}`} href={url} target="_blank" rel="noreferrer" download={image || file.mimeType === 'application/pdf' ? undefined : file.fileName}>
-    {image
-      ? <img className="announcement-file-thumbnail" src={url} alt="" />
-      : <span className="announcement-file-icon"><FaFileLines /></span>}
+    <span className="announcement-file-icon"><FaFileLines /></span>
     <span className="announcement-file-info"><b>{file.fileName}</b><small>{formatSize(file.fileSize)} · {file.mimeType === 'application/pdf' ? copy.fileTypes.pdf : image ? copy.fileTypes.image : copy.fileTypes.document}</small></span>
     <span className="announcement-file-download"><FaDownload /><span>{copy.download}</span></span>
   </a>

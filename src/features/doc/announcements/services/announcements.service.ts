@@ -82,6 +82,29 @@ export function publishAnnouncement(id: number) {
   return call<{ data: { id: number; status: 'published' } }>(`/${id}/publish`, { method: 'POST' })
 }
 
+export function republishAnnouncement(id: number, input: {
+  title: string
+  summary: string
+  content: string
+  category: AnnouncementCategory
+  expiresAt: string
+  files: File[]
+  removeFileIds: number[]
+}) {
+  const form = new FormData()
+  form.set('title', input.title)
+  form.set('summary', input.summary)
+  form.set('content', input.content)
+  form.set('category', input.category)
+  form.set('expiresAt', input.expiresAt)
+  input.removeFileIds.forEach((fileId) => form.append('removeFileIds', String(fileId)))
+  input.files.forEach((file) => form.append('files', file))
+  return call<{ data: { id: number; status: 'published' } }>(`/${id}/republish`, {
+    method: 'PUT',
+    body: form,
+  })
+}
+
 export function archiveAnnouncement(id: number) {
   return call<void>(`/${id}`, { method: 'DELETE' })
 }

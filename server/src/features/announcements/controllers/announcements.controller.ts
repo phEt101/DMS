@@ -78,7 +78,10 @@ export const index: RequestHandler = async (req, res) => {
             (SELECT COUNT(*) FROM announcement_reads ar WHERE ar.announcement_id = a.id) AS readCount
        FROM announcements a
        JOIN users u ON u.id = a.author_id
-      WHERE a.company_id = ? AND a.status ${archivedOnly ? '=' : '<>'} 'archived'
+      WHERE a.company_id = ?
+        AND ${archivedOnly
+          ? "(a.status = 'archived' OR (a.status = 'published' AND a.expires_at < DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR)))"
+          : "(a.status <> 'archived' AND (a.status <> 'published' OR a.expires_at IS NULL OR a.expires_at >= DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR)))"}
         AND (? = 1 OR a.status = 'published')
       ORDER BY COALESCE(a.published_at, a.created_at) DESC, a.id DESC
       LIMIT 200`,
@@ -88,6 +91,7 @@ export const index: RequestHandler = async (req, res) => {
     `SELECT COUNT(*) AS count
        FROM announcements a
       WHERE a.company_id = ? AND a.status = 'published'
+        AND (a.expires_at IS NULL OR a.expires_at >= DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR))
         AND NOT EXISTS (
           SELECT 1 FROM announcement_reads ar
            WHERE ar.announcement_id = a.id AND ar.user_id = ?
@@ -124,7 +128,7 @@ export const index: RequestHandler = async (req, res) => {
     summary: row.summary === null ? null : String(row.summary),
     content: String(row.content),
     category: row.category as Category,
-    status: String(row.status) as 'draft' | 'published' | 'archived',
+    status: (archivedOnly && row.status === 'published' ? 'archived' : String(row.status)) as 'draft' | 'published' | 'archived',
     expiresAt: row.expiresAt,
     publishedAt: row.publishedAt,
     createdAt: row.createdAt,
@@ -142,6 +146,7 @@ export const unreadCount: RequestHandler = async (req, res) => {
     `SELECT COUNT(*) AS count
        FROM announcements a
       WHERE a.company_id = ? AND a.status = 'published'
+        AND (a.expires_at IS NULL OR a.expires_at >= DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR))
         AND NOT EXISTS (
           SELECT 1 FROM announcement_reads ar
            WHERE ar.announcement_id = a.id AND ar.user_id = ?
@@ -160,6 +165,7 @@ export const notifications: RequestHandler = async (req, res) => {
                      WHERE ar.announcement_id = a.id AND ar.user_id = ?) AS isRead
        FROM announcements a
       WHERE a.company_id = ? AND a.status = 'published'
+        AND (a.expires_at IS NULL OR a.expires_at >= DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR))
       ORDER BY a.published_at DESC, a.id DESC
       LIMIT 50`,
     [req.user.id, companyId],
@@ -168,6 +174,7 @@ export const notifications: RequestHandler = async (req, res) => {
     `SELECT COUNT(*) AS count
        FROM announcements a
       WHERE a.company_id = ? AND a.status = 'published'
+        AND (a.expires_at IS NULL OR a.expires_at >= DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR))
         AND NOT EXISTS (SELECT 1 FROM announcement_reads ar
                          WHERE ar.announcement_id = a.id AND ar.user_id = ?)`,
     [companyId, req.user.id],
@@ -190,7 +197,8 @@ export const readAllNotifications: RequestHandler = async (req, res) => {
   await db.execute(
     `INSERT IGNORE INTO announcement_reads (announcement_id, user_id)
      SELECT id, ? FROM announcements
-      WHERE company_id = ? AND status = 'published'`,
+      WHERE company_id = ? AND status = 'published'
+        AND (expires_at IS NULL OR expires_at >= DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR))`,
     [req.user.id, companyIdOf(req)],
   )
   res.status(204).end()
@@ -265,6 +273,99 @@ export const publish: RequestHandler = async (req, res) => {
   res.json({ data: { id, status: 'published' } })
 }
 
+export const republish: RequestHandler = async (req, res) => {
+  if (!req.user) throw httpError(401, 'Authentication required')
+  needManager(req)
+  const id = parseId(req.params.id)
+  const title = typeof req.body?.title === 'string' ? req.body.title.trim() : ''
+  const summary = typeof req.body?.summary === 'string' ? req.body.summary.trim() : ''
+  const content = typeof req.body?.content === 'string' ? req.body.content.trim() : ''
+  const category = typeof req.body?.category === 'string' ? req.body.category as Category : 'general'
+  const rawExpiresAt = typeof req.body?.expiresAt === 'string' ? req.body.expiresAt.trim() : ''
+  const expiresAt = rawExpiresAt || null
+  const uploadedFiles = (req.files as UploadedFile[] | undefined) ?? []
+  const rawRemoveIds = Array.isArray(req.body?.removeFileIds) ? req.body.removeFileIds : req.body?.removeFileIds ? [req.body.removeFileIds] : []
+  const removeIds = rawRemoveIds.map((value: unknown) => Number(value))
+  let committed = false
+  try {
+    if (!title || title.length > 200) throw httpError(400, 'กรุณาระบุหัวข้อประกาศไม่เกิน 200 ตัวอักษร')
+    if (summary.length > 500) throw httpError(400, 'คำโปรยต้องมีความยาวไม่เกิน 500 ตัวอักษร')
+    if (!content || content.length > 60000) throw httpError(400, 'กรุณาระบุเนื้อหาประกาศไม่เกิน 60,000 ตัวอักษร')
+    if (!CATEGORIES.has(category)) throw httpError(400, 'หมวดหมู่ประกาศไม่ถูกต้อง')
+    if (expiresAt && !/^\d{4}-\d{2}-\d{2}$/.test(expiresAt)) throw httpError(400, 'วันที่สิ้นสุดไม่ถูกต้อง')
+    if (expiresAt) {
+      const parsed = new Date(`${expiresAt}T00:00:00.000Z`)
+      if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== expiresAt) throw httpError(400, 'วันที่สิ้นสุดไม่ถูกต้อง')
+    }
+    if (removeIds.some((fileId: number) => !Number.isSafeInteger(fileId) || fileId < 1) || new Set(removeIds).size !== removeIds.length) {
+      throw httpError(400, 'รายการรูปที่ต้องการลบไม่ถูกต้อง')
+    }
+    if (uploadedFiles.some((file) => !file.mimetype.startsWith('image/'))) throw httpError(400, 'สามารถเพิ่มได้เฉพาะไฟล์รูปภาพ')
+
+    const connection = await db.getConnection()
+    const removedStoredNames: string[] = []
+    try {
+      await connection.beginTransaction()
+      const [announcementRows] = await connection.execute<RowDataPacket[]>(
+        `SELECT id FROM announcements
+          WHERE id = ? AND company_id = ?
+            AND (status = 'archived' OR (status = 'published'
+                 AND expires_at < DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR)))
+          FOR UPDATE`,
+        [id, companyIdOf(req)],
+      )
+      if (announcementRows.length === 0) throw httpError(404, 'ไม่พบประกาศในคลัง')
+
+      const [attachmentRows] = await connection.execute<RowDataPacket[]>(
+        `SELECT id, stored_name AS storedName, mime_type AS mimeType
+           FROM announcement_attachments WHERE announcement_id = ? FOR UPDATE`,
+        [id],
+      )
+      const currentFiles = attachmentRows.map((row) => ({ id: Number(row.id), storedName: String(row.storedName), mimeType: String(row.mimeType) }))
+      const removedFiles = currentFiles.filter((file) => removeIds.includes(file.id))
+      if (removedFiles.length !== removeIds.length || removedFiles.some((file) => !file.mimeType.startsWith('image/'))) {
+        throw httpError(400, 'เลือกได้เฉพาะรูปภาพของประกาศนี้')
+      }
+      if (currentFiles.length - removedFiles.length + uploadedFiles.length > 8) throw httpError(400, 'แนบไฟล์ได้ไม่เกิน 8 ไฟล์')
+
+      const [result] = await connection.execute<ResultSetHeader>(
+        `UPDATE announcements
+            SET title = ?, summary = ?, content = ?, category = ?, expires_at = ?,
+                status = 'published', published_at = CURRENT_TIMESTAMP
+          WHERE id = ? AND company_id = ?`,
+        [title, summary || null, content, category, expiresAt, id, companyIdOf(req)],
+      )
+      if (result.affectedRows === 0) throw httpError(404, 'ไม่พบประกาศในคลัง')
+      if (removeIds.length) {
+        await connection.execute(`DELETE FROM announcement_attachments WHERE announcement_id = ? AND id IN (${removeIds.map(() => '?').join(',')})`, [id, ...removeIds])
+        removedStoredNames.push(...removedFiles.map((file) => file.storedName))
+      }
+      for (const file of uploadedFiles) {
+        await connection.execute(
+          `INSERT INTO announcement_attachments (announcement_id, stored_name, original_name, mime_type, file_size)
+           VALUES (?, ?, ?, ?, ?)`,
+          [id, file.filename, safeOriginalName(file.originalname), file.mimetype, file.size],
+        )
+      }
+      await connection.execute('DELETE FROM announcement_reads WHERE announcement_id = ?', [id])
+      await connection.commit()
+      committed = true
+    } catch (error) {
+      await connection.rollback()
+      throw error
+    } finally {
+      connection.release()
+    }
+    await Promise.all(removedStoredNames.map(async (storedName) => {
+      try { await rm(resolveStoredPath(storedName), { force: true }) }
+      catch (error) { console.error(`Unable to remove replaced announcement image ${storedName}`, error) }
+    }))
+    res.json({ data: { id, status: 'published' } })
+  } finally {
+    if (!committed) await discard(uploadedFiles)
+  }
+}
+
 export const archive: RequestHandler = async (req, res) => {
   if (!req.user) throw httpError(401, 'Authentication required')
   needManager(req)
@@ -291,7 +392,9 @@ export const permanentlyDelete: RequestHandler = async (req, res) => {
       `SELECT attachment.stored_name AS storedName
          FROM announcements announcement
          LEFT JOIN announcement_attachments attachment ON attachment.announcement_id = announcement.id
-        WHERE announcement.id = ? AND announcement.company_id = ? AND announcement.status = 'archived'
+        WHERE announcement.id = ? AND announcement.company_id = ?
+          AND (announcement.status = 'archived' OR (announcement.status = 'published'
+               AND announcement.expires_at < DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR)))
         FOR UPDATE`,
       [id, companyIdOf(req)],
     )
@@ -299,7 +402,9 @@ export const permanentlyDelete: RequestHandler = async (req, res) => {
     storedNames = rows.flatMap((row) => row.storedName ? [String(row.storedName)] : [])
     await connection.execute<ResultSetHeader>(
       `DELETE FROM announcements
-        WHERE id = ? AND company_id = ? AND status = 'archived'`,
+        WHERE id = ? AND company_id = ?
+          AND (status = 'archived' OR (status = 'published'
+               AND expires_at < DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR)))`,
       [id, companyIdOf(req)],
     )
     await connection.commit()
@@ -327,7 +432,8 @@ export const markRead: RequestHandler = async (req, res) => {
   const id = parseId(req.params.id)
   const [rows] = await db.execute<RowDataPacket[]>(
     `SELECT id FROM announcements
-      WHERE id = ? AND company_id = ? AND status = 'published'`,
+      WHERE id = ? AND company_id = ? AND status = 'published'
+        AND (expires_at IS NULL OR expires_at >= DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR))`,
     [id, companyIdOf(req)],
   )
   if (!rows[0]) throw httpError(404, 'ไม่พบประกาศ')
@@ -348,8 +454,10 @@ export const file: RequestHandler = async (req, res) => {
        FROM announcement_attachments attachment
        JOIN announcements announcement ON announcement.id = attachment.announcement_id
       WHERE announcement.id = ? AND attachment.id = ? AND announcement.company_id = ?
-         AND (announcement.status <> 'archived' OR ? = 1)`,
-    [id, fileId, companyIdOf(req), canManage(req) ? 1 : 0],
+         AND (announcement.status <> 'archived' OR ? = 1)
+         AND (? = 1 OR announcement.expires_at IS NULL
+              OR announcement.expires_at >= DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR))`,
+    [id, fileId, companyIdOf(req), canManage(req) ? 1 : 0, canManage(req) ? 1 : 0],
   )
   const row = rows[0]
   if (!row || (row.status !== 'published' && !canManage(req))) throw httpError(404, 'ไม่พบไฟล์แนบ')

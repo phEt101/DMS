@@ -59,6 +59,20 @@
     "cancel": "Cancel",
     "saving": "Saving...",
     "download": "Open / download",
+    "openImage": "View image",
+    "edit": {
+      "title": "Edit and show announcement again",
+      "subtitle": "Update the details or end date, then show it to employees again.",
+      "action": "Edit and show again",
+      "republish": "Save and show announcement",
+      "attachmentsKept": "The existing {count} attachments will be kept",
+      "currentImages": "Current images",
+      "removeImage": "Remove image",
+      "restoreImage": "Keep image",
+      "addImages": "Add images",
+      "chooseImages": "Choose images",
+      "imagesLimit": "JPG, PNG, or WEBP · Up to 10 MB each · 8 files total"
+    },
     "attachmentsHeading": "Documents and attachments",
     "fileTypes": {
       "pdf": "PDF document",
@@ -85,6 +99,7 @@
     },
     "messages": {
       "published": "Announcement published",
+      "republished": "Announcement updated and shown again",
       "draftSaved": "Draft saved",
       "archived": "Announcement archived",
       "permanentlyDeleted": "Announcement and attachments permanently deleted",
@@ -97,6 +112,7 @@
       "fileSize": "Each file must be 10 MB or smaller",
       "save": "Unable to save the announcement",
       "publish": "Unable to publish the announcement",
+      "republish": "Unable to edit and show the announcement again",
       "archive": "Unable to archive the announcement",
       "permanentlyDelete": "Unable to permanently delete the announcement"
     },

@@ -14,6 +14,7 @@ announcementsRouter.post('/', announcementUpload.array('files', 8), announcement
 announcementsRouter.post('/read-all', asyncHandler(controller.readAllNotifications))
 announcementsRouter.post('/:id/read', asyncHandler(controller.markRead))
 announcementsRouter.post('/:id/publish', asyncHandler(controller.publish))
+announcementsRouter.put('/:id/republish', announcementUpload.array('files', 8), announcementUploadErrorHandler, asyncHandler(controller.republish))
 announcementsRouter.get('/:id/files/:fileId', asyncHandler(controller.file))
 announcementsRouter.delete('/:id/permanent', asyncHandler(controller.permanentlyDelete))
 announcementsRouter.delete('/:id', asyncHandler(controller.archive))
