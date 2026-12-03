@@ -99,7 +99,7 @@ export default function LoginPage({
               <span>{authTranslations.emailOrPhone}</span>
               <input
                 type="text"
-                inputMode={identifier.includes("@") ? "email" : "tel"}
+                inputMode="text"
                 value={identifier}
                 onChange={(event) => {
                   setIdentifier(event.target.value);
