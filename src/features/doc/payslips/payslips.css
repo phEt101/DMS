@@ -15,7 +15,6 @@
 .tax-certificates-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .tax-certificates-toolbar .payslips-hint { margin: 0; }
 .tax-certificates-toolbar { margin-bottom: 16px; }
-.tax-certificates-status-filter { flex: 0 1 220px; }
 .tax-certificate-request-modal {
   grid-template-rows: auto auto minmax(0, 1fr);
 }
