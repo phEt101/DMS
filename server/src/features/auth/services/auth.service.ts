@@ -14,7 +14,7 @@ const dummyPasswordHashPromise = bcrypt.hash(
 );
 
 export interface LoginInput {
-  email: string;
+  identifier: string;
   password: string;
   ipAddress?: string | null;
   userAgent?: string | null;
@@ -67,9 +67,10 @@ export function createSessionExpiry(): Date {
 }
 
 export async function login(input: LoginInput): Promise<LoginResult> {
-  const email = input.email.trim().toLowerCase();
-
-  const user = await authRepository.findUserByEmail(email);
+  const identifier = input.identifier.trim();
+  const user = identifier.includes("@")
+    ? await authRepository.findUserByEmail(identifier.toLowerCase())
+    : await authRepository.findUserByPhone(phoneLookupDigits(identifier));
 
   const passwordHash = user?.passwordHash ?? (await dummyPasswordHashPromise);
 
@@ -83,6 +84,15 @@ export async function login(input: LoginInput): Promise<LoginResult> {
 
   if (!canLogin) {
     throw new AuthenticationError();
+  }
+
+  function phoneLookupDigits(phone: string): string[] {
+    const digits = phone.replace(/\D/g, "");
+    const local = digits.startsWith("66") && digits.length === 11
+      ? `0${digits.slice(2)}`
+      : digits;
+    const international = local.startsWith("0") ? `66${local.slice(1)}` : local;
+    return [...new Set([digits, local, international])];
   }
 
   const token = generateSessionToken();

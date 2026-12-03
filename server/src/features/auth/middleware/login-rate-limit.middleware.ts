@@ -7,7 +7,7 @@ import type { RequestHandler } from "express";
  * ทุกคนออกเน็ตด้วย IP เดียวกัน ตัวนับแบบเดิมจะบล็อกคนที่เหลือทันทีที่เกิน 5 คำขอ
  * แม้รหัสผ่านจะถูกต้อง เพราะมันบวกยอดตอนเริ่มคำขอ แล้วค่อยคืนให้ทีหลังเมื่อสำเร็จ
  *
- * ตัวนี้จึงนับหลังทราบผลแล้ว (401 = ผิด) และคีย์ด้วย IP + อีเมล เพื่อให้แต่ละบัญชี
+ * ตัวนี้จึงนับหลังทราบผลแล้ว (401 = ผิด) และคีย์ด้วย IP + ตัวระบุผู้ใช้ เพื่อให้แต่ละบัญชี
  * มีโควตาของตัวเอง การล็อกอินถูกต้องพร้อมกันกี่คนก็ผ่านได้
  */
 const WINDOW_MINUTES = positiveInt(process.env.LOGIN_RATE_LIMIT_WINDOW_MINUTES, 15);
@@ -28,11 +28,16 @@ function positiveInt(value: string | undefined, fallback: number): number {
 }
 
 function keyOf(req: Parameters<RequestHandler>[0]): string {
-  const email =
-    req.body !== null && typeof req.body === "object" && typeof (req.body as { email?: unknown }).email === "string"
-      ? (req.body as { email: string }).email.trim().toLowerCase()
-      : "";
-  return `${req.ip ?? "unknown"}|${email}`;
+  const body = req.body !== null && typeof req.body === "object"
+    ? req.body as { identifier?: unknown; email?: unknown }
+    : {};
+  const identifier = typeof body.identifier === "string"
+    ? body.identifier
+    : typeof body.email === "string" ? body.email : "";
+  const normalized = identifier.includes("@")
+    ? identifier.trim().toLowerCase()
+    : identifier.replace(/\D/g, "").replace(/^66(?=\d{9}$)/, "0");
+  return `${req.ip ?? "unknown"}|${normalized}`;
 }
 
 function pruneExpired(now: number): void {

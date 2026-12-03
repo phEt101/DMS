@@ -59,11 +59,7 @@ export interface AuthPermissionRow extends RowDataPacket {
   moduleSortOrder: number;
 }
 
-export async function findUserByEmail(
-  email: string,
-): Promise<AuthUserRow | null> {
-  const [rows] = await db.execute<AuthUserRow[]>(
-    `SELECT 
+const LOGIN_USER_SELECT = `SELECT
             users.id, 
             users.email, 
             users.password_hash AS passwordHash,
@@ -85,7 +81,11 @@ export async function findUserByEmail(
             ON departments.id = users.department_id
             AND departments.company_id = users.company_id
             AND departments.deleted_at IS NULL
-        INNER JOIN companies ON companies.id = users.company_id
+        INNER JOIN companies ON companies.id = users.company_id`;
+
+export async function findUserByEmail(email: string): Promise<AuthUserRow | null> {
+  const [rows] = await db.execute<AuthUserRow[]>(
+    `${LOGIN_USER_SELECT}
         WHERE users.email = ? 
             AND users.deleted_at IS NULL
             AND roles.deleted_at IS NULL
@@ -96,6 +96,23 @@ export async function findUserByEmail(
     [email],
   );
   return rows[0] ?? null;
+}
+
+export async function findUserByPhone(phoneDigits: string[]): Promise<AuthUserRow | null> {
+  if (phoneDigits.length === 0) return null;
+  const placeholders = phoneDigits.map(() => "?").join(", ");
+  const [rows] = await db.execute<AuthUserRow[]>(
+    `${LOGIN_USER_SELECT}
+        WHERE REGEXP_REPLACE(COALESCE(users.phone, ''), '[^0-9]', '') IN (${placeholders})
+            AND users.deleted_at IS NULL
+            AND roles.deleted_at IS NULL
+            AND companies.is_active = 1
+            AND companies.deleted_at IS NULL
+            AND (users.department_id IS NULL OR departments.id IS NOT NULL)
+        LIMIT 2`,
+    phoneDigits,
+  );
+  return rows.length === 1 ? rows[0] ?? null : null;
 }
 
 export async function createSession(

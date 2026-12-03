@@ -45,6 +45,8 @@
     "subtitle": "Enter your account details to continue.",
     "email": "Email",
     "emailPlaceholder": "name@company.com",
+    "emailOrPhone": "Email or phone number",
+    "emailOrPhonePlaceholder": "name@company.com or +66812345678",
     "password": "Password",
     "passwordPlaceholder": "Enter your password",
     "signIn": "Sign in",

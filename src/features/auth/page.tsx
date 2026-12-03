@@ -17,7 +17,7 @@ export default function LoginPage({
   onLanguageToggle: () => void;
 }) {
   const { login, loadingCompanyLogoUrl } = useAuth();
-  const [email, setEmail] = useState("");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -41,13 +41,15 @@ export default function LoginPage({
     setError("");
     setIsSubmitting(true);
 
-    // ถ้าผู้ใช้ไม่ได้พิมพ์ @ ให้เติม @boswell.co.th ต่อท้ายให้อัตโนมัติ
-    const formattedEmail = email.includes("@")
-      ? email.trim()
-      : `${email.trim()}@boswell.co.th`;
+    const trimmedIdentifier = identifier.trim();
+    // ถ้าไม่ใช่เบอร์โทรและไม่ได้พิมพ์ @ ให้เติมโดเมนอีเมลให้อัตโนมัติ
+    const formattedIdentifier = trimmedIdentifier.includes("@")
+      || /^[+()\d\s-]+$/.test(trimmedIdentifier)
+      ? trimmedIdentifier
+      : `${trimmedIdentifier}@boswell.co.th`;
 
     try {
-      await login({ email: formattedEmail, password });
+      await login({ identifier: formattedIdentifier, password });
     } catch {
       setError(authTranslations.loginError);
     } finally {
@@ -94,25 +96,25 @@ export default function LoginPage({
               className="signin-field"
               style={{ position: "relative" }}
             >
-              <span>{authTranslations.email}</span>
+              <span>{authTranslations.emailOrPhone}</span>
               <input
                 type="text"
-                inputMode="email"
-                value={email}
+                inputMode={identifier.includes("@") ? "email" : "tel"}
+                value={identifier}
                 onChange={(event) => {
-                  setEmail(event.target.value);
+                  setIdentifier(event.target.value);
                   // แสดงรายการโดเมนเมื่อพิมพ์ "@" ตามด้วยตัวอักษร
                   setShowDomains(/@\S*$/.test(event.target.value));
                 }}
-                onFocus={() => setShowDomains(/@\S*$/.test(email))}
+                onFocus={() => setShowDomains(/@\S*$/.test(identifier))}
                 onBlur={() => setShowDomains(false)}
-                placeholder={authTranslations.emailPlaceholder}
-                autoComplete="email"
+                placeholder={authTranslations.emailOrPhonePlaceholder}
+                autoComplete="username"
                 maxLength={255}
                 required
               />
               {showDomains && (() => {
-                const afterAt = email.slice(email.lastIndexOf("@") + 1).toLowerCase();
+                const afterAt = identifier.slice(identifier.lastIndexOf("@") + 1).toLowerCase();
                 // ชื่อย่อตรงเป๊ะ (เช่น @bo, @bi) → โชว์โดเมนนั้นทันที
                 const aliased = DOMAIN_ALIASES[afterAt];
                 const matches = aliased
@@ -153,13 +155,13 @@ export default function LoginPage({
                           onMouseDown={(event) => {
                             // ใช้ onMouseDown เพื่อกัน onBlur ปิดรายการก่อนคลิก
                             event.preventDefault();
-                            setEmail(
-                              `${email.slice(0, email.lastIndexOf("@"))}@${domain}`
+                            setIdentifier(
+                              `${identifier.slice(0, identifier.lastIndexOf("@"))}@${domain}`
                             );
                             setShowDomains(false);
                           }}
                         >
-                          {email.slice(0, email.lastIndexOf("@"))}@{domain}
+                          {identifier.slice(0, identifier.lastIndexOf("@"))}@{domain}
                         </button>
                       </li>
                     ))}

@@ -7,7 +7,7 @@ import * as authService from "../services/auth.service.js";
 import { isResetPasswordEnabled } from "../../settings/app-settings/services/app-settings.service.js";
 
 interface LoginPayload {
-  email: string;
+  identifier: string;
   password: string;
 }
 
@@ -17,28 +17,37 @@ function validateLoginPayload(input: unknown): LoginPayload {
   }
 
   const body = input as Record<string, unknown>;
-  const email =
-    typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+  const identifier = typeof body.identifier === "string"
+    ? body.identifier.trim()
+    : typeof body.email === "string" ? body.email.trim() : "";
   const password = typeof body.password === "string" ? body.password : "";
 
-  if (!email || !password) {
-    throw httpError(400, "Email and password are required");
+  if (!identifier || !password) {
+    throw httpError(400, "Email or phone number and password are required");
   }
-  if (!/^\S+@\S+\.\S+$/.test(email)) {
-    throw httpError(400, "Invalid email format");
-  }
-  if (email.length > 255 || password.length > 255) {
-    throw httpError(400, "Email or password is too long");
+  if (identifier.includes("@")) {
+    if (!/^\S+@\S+\.\S+$/.test(identifier)) {
+      throw httpError(400, "Invalid email format");
+    }
+  } else {
+    const phoneDigits = identifier.replace(/\D/g, "");
+    if (!/^[+()\d\s-]+$/.test(identifier) || phoneDigits.length < 8 || phoneDigits.length > 15) {
+      throw httpError(400, "Invalid phone number format");
+    }
   }
 
-  return { email, password };
+  if (identifier.length > 255 || password.length > 255) {
+    throw httpError(400, "Email, phone number, or password is too long");
+  }
+
+  return { identifier, password };
 }
 
 export const login: RequestHandler = async (req, res, next) => {
   const payload = validateLoginPayload(req.body);
   try {
     const result = await authService.login({
-      email: payload.email,
+      identifier: payload.identifier,
       password: payload.password,
       ipAddress: req.ip,
       userAgent: req.get("User-Agent")?.slice(0, 500) ?? null,

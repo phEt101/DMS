@@ -45,6 +45,8 @@
     "subtitle": "กรอกข้อมูลบัญชีเพื่อเข้าใช้งานระบบ",
     "email": "อีเมล",
     "emailPlaceholder": "name@company.com",
+    "emailOrPhone": "อีเมลหรือเบอร์โทรศัพท์",
+    "emailOrPhonePlaceholder": "name@company.com หรือ 0812345678",
     "password": "รหัสผ่าน",
     "passwordPlaceholder": "กรอกรหัสผ่าน",
     "signIn": "เข้าสู่ระบบ",
