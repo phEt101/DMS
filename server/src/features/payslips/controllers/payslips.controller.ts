@@ -39,6 +39,14 @@ function parsePeriod(rawYear: unknown, rawMonth: unknown): { year: number; month
   return { year, month }
 }
 
+function parseTaxYear(rawYear: unknown): number {
+  const year = Number(rawYear)
+  if (!Number.isInteger(year) || year < 2000 || year > new Date().getFullYear()) {
+    throw httpError(400, 'ปีภาษีไม่ถูกต้อง')
+  }
+  return year
+}
+
 function parseId(raw: unknown): number {
   const id = Number(raw)
   if (!Number.isSafeInteger(id) || id < 1) throw httpError(400, 'รหัสไม่ถูกต้อง')
@@ -136,6 +144,202 @@ export const mine: RequestHandler = async (req, res) => {
     [req.user.id],
   )
   res.json({ data: rows })
+}
+
+export const myTaxCertificates: RequestHandler = async (req, res) => {
+  if (!req.user) throw httpError(401, 'Authentication required')
+  const [rows] = await db.execute<RowDataPacket[]>(
+    `SELECT id, tax_year AS taxYear, requested_at AS requestedAt, original_name AS fileName,
+            request_reason AS requestReason, file_size AS fileSize, updated_at AS updatedAt
+       FROM tax_certificates WHERE user_id = ? ORDER BY tax_year DESC`,
+    [req.user.id],
+  )
+  res.json({ data: rows })
+}
+
+export const requestTaxCertificate: RequestHandler = async (req, res) => {
+  if (!req.user) throw httpError(401, 'Authentication required')
+  const taxYear = parseTaxYear(req.body?.year)
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : ''
+  if (reason.length < 3) throw httpError(400, 'กรุณาระบุเหตุผลในการขอทวิ 50')
+  if (reason.length > 500) throw httpError(400, 'เหตุผลยาวเกิน 500 ตัวอักษร')
+  const companyId = companyIdOf(req)
+  const connection = await db.getConnection()
+  try {
+    await connection.beginTransaction()
+    const [existing] = await connection.execute<RowDataPacket[]>(
+      'SELECT id, file_path AS filePath FROM tax_certificates WHERE user_id = ? AND tax_year = ? FOR UPDATE',
+      [req.user.id, taxYear],
+    )
+    if (existing[0]?.filePath) throw httpError(409, 'ทวิ 50 ปีนี้พร้อมให้ดาวน์โหลดแล้ว')
+    await connection.execute(
+      `INSERT INTO tax_certificates (company_id, user_id, tax_year, requested_at, request_reason)
+       VALUES (?, ?, ?, CURRENT_TIMESTAMP, ?)
+       ON DUPLICATE KEY UPDATE
+         request_reason = IF(file_path IS NULL AND (requested_at IS NULL OR request_reason IS NULL), VALUES(request_reason), request_reason),
+         requested_at = IF(file_path IS NULL, COALESCE(requested_at, CURRENT_TIMESTAMP), requested_at)`,
+      [companyId, req.user.id, taxYear, reason],
+    )
+    const [certificates] = await connection.execute<RowDataPacket[]>(
+      'SELECT id FROM tax_certificates WHERE user_id = ? AND tax_year = ?',
+      [req.user.id, taxYear],
+    )
+    const certificateId = Number(certificates[0]?.id)
+    if (!Number.isSafeInteger(certificateId) || certificateId < 1) throw httpError(500, 'บันทึกคำขอทวิ 50 ไม่สำเร็จ')
+    const [recipients] = await connection.execute<RowDataPacket[]>(
+      `SELECT DISTINCT u.id
+         FROM users u
+         LEFT JOIN departments d ON d.id = u.department_id AND d.deleted_at IS NULL
+         LEFT JOIN roles r ON r.id = u.role_id AND r.deleted_at IS NULL
+        WHERE u.company_id = ? AND u.is_active = 1 AND u.deleted_at IS NULL AND u.id <> ?
+          AND (LOWER(d.name) = 'hr div.' OR LOWER(r.name) = 'admin')`,
+      [companyId, req.user.id],
+    )
+    const recipientIds = recipients.map((row) => Number(row.id)).filter((id) => Number.isSafeInteger(id) && id > 0)
+    if (recipientIds.length) {
+      await connection.query(
+        'INSERT IGNORE INTO tax_certificate_notifications (recipient_user_id, tax_certificate_id) VALUES ?',
+        [recipientIds.map((recipientId) => [recipientId, certificateId])],
+      )
+    }
+    await connection.commit()
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
+  res.status(202).json({ data: { year: taxYear, requested: true } })
+}
+
+export const manageTaxCertificates: RequestHandler = async (req, res) => {
+  needManager(req)
+  const taxYear = parseTaxYear(req.query.year)
+  const [rows] = await db.execute<RowDataPacket[]>(
+    `SELECT u.id AS userId, u.name, u.email, d.name AS department,
+            t.id, t.requested_at AS requestedAt, t.original_name AS fileName,
+            t.request_reason AS requestReason, t.file_size AS fileSize, t.updated_at AS updatedAt
+       FROM users u
+       LEFT JOIN departments d ON d.id = u.department_id AND d.deleted_at IS NULL
+       LEFT JOIN tax_certificates t ON t.user_id = u.id AND t.tax_year = ?
+      WHERE u.company_id = ? AND u.is_active = 1 AND u.deleted_at IS NULL
+      ORDER BY (t.requested_at IS NOT NULL AND t.file_path IS NULL) DESC, u.name ASC`,
+    [taxYear, companyIdOf(req)],
+  )
+  res.json({ data: rows.map((row) => ({ ...row, taxYear })) })
+}
+
+export const taxCertificateNotifications: RequestHandler = async (req, res) => {
+  if (!req.user) throw httpError(401, 'Authentication required')
+  const [rows] = await db.execute<RowDataPacket[]>(
+    `SELECT n.id AS notificationId, n.tax_certificate_id AS taxCertificateId, n.is_read AS isRead,
+            n.created_at AS createdAt, t.tax_year AS taxYear, t.request_reason AS requestReason,
+            u.name AS employeeName
+       FROM tax_certificate_notifications n
+       JOIN tax_certificates t ON t.id = n.tax_certificate_id
+       JOIN users u ON u.id = t.user_id
+      WHERE n.recipient_user_id = ? AND t.company_id = ?
+      ORDER BY n.created_at DESC, n.id DESC LIMIT 200`,
+    [req.user.id, companyIdOf(req)],
+  )
+  res.json({ data: rows.map((row) => ({ ...row, isRead: Boolean(row.isRead) })) })
+}
+
+export const readTaxCertificateNotifications: RequestHandler = async (req, res) => {
+  if (!req.user) throw httpError(401, 'Authentication required')
+  const id = req.body?.id === undefined ? null : Number(req.body.id)
+  if (id !== null && (!Number.isSafeInteger(id) || id < 1)) throw httpError(400, 'รหัสแจ้งเตือนไม่ถูกต้อง')
+  await db.execute(
+    `UPDATE tax_certificate_notifications n
+       JOIN tax_certificates t ON t.id = n.tax_certificate_id
+        SET n.is_read = 1, n.read_at = CURRENT_TIMESTAMP
+      WHERE n.recipient_user_id = ? AND t.company_id = ? AND n.is_read = 0 ${id === null ? '' : 'AND n.id = ?'}`,
+    id === null ? [req.user.id, companyIdOf(req)] : [req.user.id, companyIdOf(req), id],
+  )
+  res.status(204).end()
+}
+
+export const uploadTaxCertificate: RequestHandler = async (req, res) => {
+  const uploaded = req.file ? [req.file] : []
+  let savedToDatabase = false
+  try {
+    needManager(req)
+    if (!req.file) throw httpError(400, 'กรุณาเลือกไฟล์')
+    const taxYear = parseTaxYear(req.query.year)
+    const userId = parseId(req.params.userId)
+    const companyId = companyIdOf(req)
+    const [users] = await db.execute<RowDataPacket[]>(
+      'SELECT id, name FROM users WHERE id = ? AND company_id = ? AND is_active = 1 AND deleted_at IS NULL',
+      [userId, companyId],
+    )
+    if (!users[0]) throw httpError(404, 'ไม่พบพนักงาน')
+    const [existing] = await db.execute<RowDataPacket[]>(
+      'SELECT id, file_path AS filePath FROM tax_certificates WHERE user_id = ? AND tax_year = ?',
+      [userId, taxYear],
+    )
+    await db.execute(
+      `INSERT INTO tax_certificates (company_id, user_id, tax_year, file_path, original_name, file_size, uploaded_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE file_path = VALUES(file_path), original_name = VALUES(original_name),
+         file_size = VALUES(file_size), uploaded_by = VALUES(uploaded_by)`,
+      [companyId, userId, taxYear, req.file.filename, safeOriginalName(req.file.originalname), req.file.size, req.user!.id],
+    )
+    savedToDatabase = true
+    if (existing[0]?.filePath) await removeStored(existing[0].filePath as string)
+    const [saved] = await db.execute<RowDataPacket[]>(
+      'SELECT id FROM tax_certificates WHERE user_id = ? AND tax_year = ?',
+      [userId, taxYear],
+    )
+    await logActivity({
+      userId: req.user!.id,
+      module: 'payslips',
+      action: existing[0]?.filePath ? 'updated' : 'created',
+      entityType: 'tax_certificate',
+      entityId: Number(saved[0]?.id),
+      details: { employee: users[0].name, taxYear },
+      ipAddress: req.ip,
+    })
+    res.status(existing[0]?.filePath ? 200 : 201).json({ data: { id: Number(saved[0]?.id), replaced: Boolean(existing[0]?.filePath) } })
+  } catch (error) {
+    if (!savedToDatabase) await discard(uploaded)
+    throw error
+  }
+}
+
+export const taxCertificateFile: RequestHandler = async (req, res) => {
+  if (!req.user) throw httpError(401, 'Authentication required')
+  const id = parseId(req.params.id)
+  const [rows] = await db.execute<RowDataPacket[]>(
+    `SELECT t.user_id AS userId, t.company_id AS companyId, t.file_path AS filePath,
+            t.original_name AS originalName, t.tax_year AS taxYear, u.name AS employee
+       FROM tax_certificates t JOIN users u ON u.id = t.user_id WHERE t.id = ? LIMIT 1`,
+    [id],
+  )
+  const row = rows[0]
+  const isOwner = Number(row?.userId) === req.user.id
+  if (!row || !row.filePath || !(isOwner || (canManage(req) && Number(row.companyId) === companyIdOf(req)))) {
+    throw httpError(404, 'ไม่พบหนังสือรับรองการหักภาษี ณ ที่จ่าย')
+  }
+  const originalName = String(row.originalName ?? 'tax-certificate')
+  const preview = req.query.preview === '1'
+  const mimeType = preview ? previewMimeType(resolveStoredPath(row.filePath as string), originalName) : null
+  if (preview && !mimeType) throw httpError(415, 'ไฟล์ชนิดนี้ไม่รองรับการแสดงตัวอย่าง กรุณาดาวน์โหลดไฟล์')
+  await logActivity({
+    userId: req.user.id,
+    module: 'payslips',
+    action: preview ? 'viewed' : 'downloaded',
+    entityType: 'tax_certificate',
+    entityId: id,
+    details: { employee: row.employee, taxYear: row.taxYear },
+    ipAddress: req.ip,
+  })
+  res.setHeader('Content-Type', mimeType ?? 'application/octet-stream')
+  res.setHeader('Content-Disposition', preview ? 'inline' : contentDispositionFilename(originalName))
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('Cache-Control', 'private, no-store')
+  res.sendFile(resolveStoredPath(row.filePath as string), (error) => {
+    if (error && !res.headersSent) res.status(404).json({ message: 'ไม่พบไฟล์ทวิ 50' })
+  })
 }
 
 export const file: RequestHandler = async (req, res) => {

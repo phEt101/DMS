@@ -1,5 +1,7 @@
 import { apiUrl, request } from '../../../../services/api'
 
+export const OPEN_TAX_CERTIFICATES_KEY = 'dms-open-tax-certificates'
+
 export type MyPayslip = {
   id: number
   year: number
@@ -30,13 +32,72 @@ export type BulkResult = {
   failed: Array<{ file: string; reason: string }>
 }
 
+export type TaxCertificate = {
+  id: number
+  taxYear: number
+  requestedAt: string | null
+  requestReason: string | null
+  fileName: string | null
+  fileSize: number | null
+  updatedAt: string | null
+}
+
+export type TaxCertificateNotification = {
+  notificationId: number
+  taxCertificateId: number
+  taxYear: number
+  requestReason: string | null
+  employeeName: string
+  createdAt: string
+  isRead: boolean
+}
+
+export type ManagedTaxCertificateRow = Omit<TaxCertificate, 'id'> & {
+  id: number | null
+  userId: number
+  name: string
+  email: string
+  department: string | null
+}
+
 export const payslipFileUrl = (id: number, download = false) =>
   apiUrl(`/payslips/${id}/file${download ? '?download=1' : ''}`)
 
 export const payslipPreviewUrl = (id: number) => apiUrl(`/payslips/${id}/file?preview=1`)
 
+export const taxCertificateFileUrl = (id: number, download = false) =>
+  apiUrl(`/payslips/tax-certificates/${id}/file${download ? '?download=1' : ''}`)
+
+export const taxCertificatePreviewUrl = (id: number) => apiUrl(`/payslips/tax-certificates/${id}/file?preview=1`)
+
 export async function listMyPayslips(): Promise<MyPayslip[]> {
   return ((await request('/payslips/me')) as { data: MyPayslip[] }).data
+}
+
+export async function listMyTaxCertificates(): Promise<TaxCertificate[]> {
+  return ((await request('/payslips/tax-certificates/me')) as { data: TaxCertificate[] }).data
+}
+
+export async function requestTaxCertificate(year: number, reason: string): Promise<void> {
+  await request('/payslips/tax-certificates/request', { method: 'POST', body: JSON.stringify({ year, reason }) })
+}
+
+export async function listManagedTaxCertificates(year: number): Promise<ManagedTaxCertificateRow[]> {
+  return ((await request(`/payslips/tax-certificates/manage?year=${year}`)) as { data: ManagedTaxCertificateRow[] }).data
+}
+
+export async function listTaxCertificateNotifications(): Promise<TaxCertificateNotification[]> {
+  return ((await request('/payslips/tax-certificates/notifications')) as { data: TaxCertificateNotification[] }).data
+}
+
+export async function markTaxCertificateNotificationsRead(id?: number): Promise<void> {
+  await request('/payslips/tax-certificates/notifications/read', { method: 'POST', body: JSON.stringify(id === undefined ? {} : { id }) })
+}
+
+export async function uploadTaxCertificate(userId: number, year: number, file: File): Promise<void> {
+  const body = new FormData()
+  body.append('file', file)
+  await request(`/payslips/tax-certificates/manage/${userId}?year=${year}`, { method: 'PUT', body })
 }
 
 export async function listManagedPayslips(year: number, month: number): Promise<ManagedPayslipRow[]> {

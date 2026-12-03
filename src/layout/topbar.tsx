@@ -10,6 +10,11 @@ import { getManagementCompanyId, setManagementCompanyId } from "../services/api"
 import { getCurrentUser } from "../features/auth/services/authService";
 import { getBadges, listNotifications, markNotificationsRead } from "../features/doc/services/employee-requests.service";
 import {
+  listTaxCertificateNotifications,
+  markTaxCertificateNotificationsRead,
+  OPEN_TAX_CERTIFICATES_KEY,
+} from "../features/doc/payslips/services/payslips.service";
+import {
   listAnnouncementNotifications,
   markAllAnnouncementNotificationsRead,
   markAnnouncementRead,
@@ -24,6 +29,8 @@ type TopbarNotification = {
   notificationId?: number
   documentId?: number
   announcementId?: number
+  taxCertificateNotificationId?: number
+  taxCertificateId?: number
   mockId?: number
   title: string
   body: string
@@ -83,6 +90,25 @@ function mapApiNotifications(rows: Awaited<ReturnType<typeof listNotifications>>
     date: row.createdAt,
     read: row.isRead,
   }));
+}
+
+function mapTaxCertificateNotifications(
+  rows: Awaited<ReturnType<typeof listTaxCertificateNotifications>>,
+  language: "th" | "en",
+  copy: { taxNotificationTitle: string; taxNotificationBody: string },
+): TopbarNotification[] {
+  const yearLabel = (year: number) => new Intl.DateTimeFormat(language === "th" ? "th-TH" : "en-US", { year: "numeric" }).format(new Date(year, 0, 1))
+  const fill = (template: string, values: Record<string, string>) =>
+    template.replace(/\{(\w+)\}/g, (_match, key: string) => values[key] ?? "")
+  return rows.map((row) => ({
+    id: `tax-certificate-${row.notificationId}`,
+    taxCertificateNotificationId: row.notificationId,
+    taxCertificateId: row.taxCertificateId,
+    title: fill(copy.taxNotificationTitle, { name: row.employeeName }),
+    body: fill(copy.taxNotificationBody, { year: yearLabel(row.taxYear), reason: row.requestReason ?? "" }),
+    date: row.createdAt,
+    read: row.isRead,
+  }))
 }
 
 function formatNotificationDate(value: string, language: "th" | "en"): string {
@@ -234,9 +260,10 @@ export default function Topbar({
   // โหลดแจ้งเตือนจริงจาก DB (ตอนเปิด dropdown และ poll ทุก 30 วินาที)
   const prevUnreadRef = useRef<number | null>(null);
   const loadDbNotifications = async () => {
-    const [documentsResult, announcementsResult, badgesResult] = await Promise.allSettled([
+    const [documentsResult, announcementsResult, taxCertificatesResult, badgesResult] = await Promise.allSettled([
       listNotifications(),
       listAnnouncementNotifications(),
+      listTaxCertificateNotifications(),
       getBadges(),
     ])
     const documents = documentsResult.status === "fulfilled" ? mapApiNotifications(documentsResult.value) : []
@@ -246,20 +273,27 @@ export default function Topbar({
           translations.features.announcements.categories,
         )
       : []
+    const taxCertificateRows = taxCertificatesResult.status === "fulfilled"
+      ? mapTaxCertificateNotifications(
+          taxCertificatesResult.value,
+          language,
+          translations.features.payslips,
+        )
+      : []
 
-    if (documentsResult.status === "fulfilled" || announcementsResult.status === "fulfilled") {
-      setDbNotifications([...documents, ...announcementRows].sort((left, right) => (
+    if (documentsResult.status === "fulfilled" || announcementsResult.status === "fulfilled" || taxCertificatesResult.status === "fulfilled") {
+      setDbNotifications([...documents, ...announcementRows, ...taxCertificateRows].sort((left, right) => (
         new Date(right.date).getTime() - new Date(left.date).getTime()
       )))
     }
 
     const documentUnread = badgesResult.status === "fulfilled"
       ? badgesResult.value.unreadNotifications
-      : documents.filter((notification) => !notification.read).length
+      : documents.filter((notification) => !notification.read).length + taxCertificateRows.filter((notification) => !notification.read).length
     const announcementUnread = announcementsResult.status === "fulfilled"
       ? announcementsResult.value.unreadCount
       : announcementRows.filter((notification) => !notification.read).length
-    if (documentsResult.status === "fulfilled" || badgesResult.status === "fulfilled" || announcementsResult.status === "fulfilled") {
+    if (documentsResult.status === "fulfilled" || badgesResult.status === "fulfilled" || announcementsResult.status === "fulfilled" || taxCertificatesResult.status === "fulfilled") {
       const totalUnread = documentUnread + announcementUnread
       setDbBadge(totalUnread)
       // เสียงแจ้งเตือน: ดังเฉพาะเมื่อจำนวนที่ยังไม่อ่านเพิ่มขึ้น (ข้ามครั้งแรกหลังโหลดหน้า)
@@ -339,7 +373,11 @@ export default function Topbar({
   const unreadCount = dbNotifications !== null ? dbBadge : (dbBadge || mockNotifications.filter((notification) => !notification.read).length);
   const markAllNotificationsRead = () => {
     if (dbNotifications !== null) {
-      const pending: Promise<unknown>[] = [markNotificationsRead(), markAllAnnouncementNotificationsRead()]
+      const pending: Promise<unknown>[] = [
+        markNotificationsRead(),
+        markTaxCertificateNotificationsRead(),
+        markAllAnnouncementNotificationsRead(),
+      ]
       void Promise.allSettled(pending).then(() => loadDbNotifications())
       return
     }
@@ -357,6 +395,11 @@ export default function Topbar({
           loadDbNotifications()
           window.dispatchEvent(new Event("dms:announcement-data-changed"))
         }).catch(() => {});
+      } else if (notification.taxCertificateNotificationId !== undefined) {
+        targetPage = "documents-payslips"
+        sessionStorage.setItem(OPEN_TAX_CERTIFICATES_KEY, "1")
+        window.dispatchEvent(new Event("dms:open-tax-certificates"))
+        void markTaxCertificateNotificationsRead(notification.taxCertificateNotificationId).then(loadDbNotifications).catch(() => {});
       } else if (notification.notificationId !== undefined) {
         void markNotificationsRead(notification.notificationId).then(loadDbNotifications).catch(() => {});
       } else if (notification.mockId !== undefined) {

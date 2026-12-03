@@ -2111,9 +2111,15 @@ export async function badges(req: Request, res: Response) {
     canReview ? [companyId, me, me, myDept ?? -1] : [companyId, me],
   )
   const [unreadRows] = await db.query<any[]>(
-    `SELECT COUNT(*) AS n FROM employee_request_notifications n
-       JOIN employee_requests r ON r.id = n.request_id
-      WHERE n.recipient_user_id = ? AND r.company_id = ? AND n.is_read = 0`, [me, companyId],
+    `SELECT
+       (SELECT COUNT(*) FROM employee_request_notifications n
+          JOIN employee_requests r ON r.id = n.request_id
+         WHERE n.recipient_user_id = ? AND r.company_id = ? AND n.is_read = 0)
+       +
+       (SELECT COUNT(*) FROM tax_certificate_notifications n
+          JOIN tax_certificates t ON t.id = n.tax_certificate_id
+         WHERE n.recipient_user_id = ? AND t.company_id = ? AND n.is_read = 0) AS n`,
+    [me, companyId, me, companyId],
   )
   res.json({ pendingApproval: Number(pendingRows[0]?.n ?? 0), unreadNotifications: Number(unreadRows[0]?.n ?? 0) })
 }

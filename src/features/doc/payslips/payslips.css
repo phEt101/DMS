@@ -1,4 +1,39 @@
 .payslips-tabs { margin-bottom: 18px; }
+.tax-certificates-heading { margin-bottom: 14px; }
+.tax-certificates-heading h2 { margin: 0; color: #28304a; font-size: 19px; }
+.tax-certificates-heading p { margin: 5px 0 0; color: #7a849e; font-size: 13px; }
+.tax-certificates-toolbar { justify-content: flex-start; }
+.tax-certificates-toolbar > label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #6a7592;
+  font-size: 13px;
+  font-weight: 700;
+}
+.tax-certificates-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; margin-top: 16px; }
+.tax-certificates-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tax-certificates-toolbar .payslips-hint { margin: 0; }
+.tax-certificates-toolbar { margin-bottom: 16px; }
+.tax-certificates-status-filter { flex: 0 1 220px; }
+.tax-certificate-request-modal {
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+.tax-certificate-request-modal .tax-certificate-request-body {
+  min-height: 0;
+  padding-bottom: 24px;
+}
+.tax-certificate-request-modal .dms-submission-field textarea {
+  min-height: 110px;
+  resize: vertical;
+}
+.tax-certificate-request-modal .documents-submission-actions {
+  position: static;
+  margin-top: 16px;
+}
+.tax-certificate-request-modal .dms-back-btn { margin-top: 0; }
+.tax-certificates-toolbar .payslips-search { flex: 1 1 240px; }
+.tax-certificates-list .payslip-card-body p { margin: 4px 0 0; color: #596277; font-size: 12px; overflow-wrap: anywhere; }
 .payslips-confidential {
   display: inline-flex;
   align-items: center;
@@ -200,6 +235,7 @@
 
 @media (max-width: 760px) {
   .payslips-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tax-certificates-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .payslips-preview-backdrop { padding: 10px; }
   .payslips-preview-dialog { height: 92vh; }
   .payslips-table thead { display: none; }

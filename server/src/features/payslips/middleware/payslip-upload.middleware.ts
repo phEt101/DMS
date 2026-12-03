@@ -17,6 +17,26 @@ const storage = multer.diskStorage({
   filename: (_req, _file, callback) => callback(null, randomUUID()),
 })
 
+export const taxCertificateUpload = multer({
+  storage,
+  defParamCharset: 'utf8',
+  limits: { fileSize: MAX_PAYSLIP_BYTES, files: 1 },
+  fileFilter: (_req, file, callback) => {
+    const extension = path.extname(file.originalname).toLowerCase()
+    const allowedTypes: Record<string, string> = {
+      '.pdf': 'application/pdf',
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.png': 'image/png',
+    }
+    if (allowedTypes[extension] !== file.mimetype) {
+      callback(httpError(400, 'ทวิ 50 ต้องเป็นไฟล์ PDF, JPG หรือ PNG'))
+      return
+    }
+    callback(null, true)
+  },
+})
+
 export const payslipUpload = multer({
   storage,
   defParamCharset: 'utf8',

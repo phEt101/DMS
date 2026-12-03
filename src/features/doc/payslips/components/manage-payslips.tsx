@@ -5,6 +5,7 @@ import ConfirmDialog from '../../../../components/confirm-dialog'
 import { PaginationFooter } from '../../../../components/pagination-footer'
 import { useToast } from '../../../../components/toast-provider'
 import { avatarSrc } from '../../../../services/avatar'
+import ManageTaxCertificates from './manage-tax-certificates'
 import {
   bulkUploadPayslips, deletePayslip, listManagedPayslips, payslipFileUrl, payslipPreviewUrl, uploadPayslip,
   type BulkResult, type ManagedPayslipRow,
@@ -12,8 +13,9 @@ import {
 import PayslipFilePreviewDialog from './payslip-file-preview-dialog'
 import { canPreviewPayslip, fill, formatFileSize, MAX_PAYSLIP_BYTES, type PayslipFilter, type PayslipsSharedProps } from './payslips.utils'
 
-export default function ManagePayslips({ copy, paginationLabels, locale, periodLabel, errorText }: PayslipsSharedProps) {
+export default function ManagePayslips({ copy, paginationLabels, locale, periodLabel, errorText, initialView = 'payslips' }: PayslipsSharedProps & { initialView?: 'payslips' | 'tax' }) {
   const { showToast } = useToast()
+  const [managementView, setManagementView] = useState<'payslips' | 'tax'>(initialView)
   const now = new Date()
   const [year, setYear] = useState(now.getFullYear())
   const [month, setMonth] = useState(now.getMonth() + 1)
@@ -90,6 +92,10 @@ export default function ManagePayslips({ copy, paginationLabels, locale, periodL
     [rows],
   )
   const activeFilterCount = Number(filter !== 'all') + Number(department !== 'all') + Number(employee !== 'all')
+  const taxTabs = <div className="documents-notification-tabs payslips-tabs" role="tablist">
+    <button type="button" role="tab" aria-selected={managementView === 'payslips'} aria-pressed={managementView === 'payslips'} onClick={() => setManagementView('payslips')}>{copy.tabManagePayslips}</button>
+    <button type="button" role="tab" aria-selected={managementView === 'tax'} aria-pressed={managementView === 'tax'} onClick={() => setManagementView('tax')}>{copy.tabManageTax}</button>
+  </div>
 
   const validate = (file: File) => {
     if (file.size === 0 || file.size > MAX_PAYSLIP_BYTES) {
@@ -142,8 +148,13 @@ export default function ManagePayslips({ copy, paginationLabels, locale, periodL
     finally { setDeleting(false) }
   }
 
+  if (managementView === 'tax') {
+    return <>{taxTabs}<ManageTaxCertificates copy={copy} paginationLabels={paginationLabels} locale={locale} periodLabel={periodLabel} errorText={errorText} /></>
+  }
+
   return (
     <>
+      {taxTabs}
       <div className="payslips-stats">
         <div><span>{copy.statTotal}</span><b>{stats.total}</b></div>
         <div className="is-sent"><span>{copy.statSent}</span><b>{stats.sent}</b></div>

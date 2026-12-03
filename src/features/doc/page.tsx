@@ -22,6 +22,7 @@ import { listUsers, type User } from '../settings/users/services/users.service'
 import { listDepartments } from '../settings/access/departments/services/departments.service'
 import { useAuth } from '../auth/hooks/use-auth'
 import { hasPermission } from '../auth/permissions'
+import { listTaxCertificateNotifications, markTaxCertificateNotificationsRead } from './payslips/services/payslips.service'
 import {
   ApiError, approveRequest, cancelRequest, createRequest, getMySignature, getPolicy, getRequest,
   listNotifications, listPeople, listPolicyYears, listRequests, mapDetail, mapListRow, markNotificationsRead, rejectRequest, resubmitRequest, savePolicy, formatIsoDate, toFormChecks, updateLeaveDates, validateRequestDryRun,
@@ -293,6 +294,10 @@ export default function DocumentPage({ translations, view = 'all', language = 't
   const canManagePolicy = hasDocumentPermission('จัดการนโยบายการลา')
   const canManageFlow = hasDocumentPermission('กำหนดขั้นตอนการยื่นเอกสาร')
   const canManageNotifications = hasDocumentPermission('จัดการการแจ้งเตือน')
+  const canManageTaxCertificates = Boolean(user && (
+    user.role.name.trim().toLowerCase() === 'admin'
+    || (String(user.department ?? '').trim().toLowerCase() === 'hr div.' && hasPermission(user, 'จัดการสลิปเงินเดือน'))
+  ))
   const canExportLedger = hasDocumentPermission('ส่งออกสมุดบันทึกการลา')
   const { showToast } = useToast()
   const dateText = (value: string) => new Intl.DateTimeFormat(copy.dateLocale, { day: 'numeric', month: 'short', year: '2-digit' }).format(new Date(`${value}T00:00:00`))
@@ -517,12 +522,19 @@ export default function DocumentPage({ translations, view = 'all', language = 't
     }
   }, [view, reload, selectedDocumentId, mapperText])
 
-  // โหมด DB: แจ้งเตือนจากตาราง employee_request_notifications
+  // โหมด DB: รวมแจ้งเตือนเอกสารและคำขอทวิ 50 ไว้ในกล่องเดียวกัน
   const reloadNotifications = useCallback(async () => {
     if (!USE_DB) return
-    try {
-      const rows = await listNotifications()
-      setNotifications(rows.map((row) => ({
+    const [documentsResult, taxCertificatesResult] = await Promise.allSettled([
+      listNotifications(),
+      listTaxCertificateNotifications(),
+    ])
+    if (documentsResult.status === 'rejected' && taxCertificatesResult.status === 'rejected') {
+      showToast(errorText(documentsResult.reason), 'error')
+      return
+    }
+    const documentNotifications = documentsResult.status === 'fulfilled'
+      ? documentsResult.value.map((row) => ({
         id: row.notificationId,
         title: `${row.employeeName} · ${mapperText.kinds[row.kind] ?? row.requestNo}`,
         // แสดงสถานะเป็นข้อความที่อ่านได้ เช่น "ยกเลิกแล้ว" / "รอผู้จัดการแผนก" (ไม่แสดง enum ดิบ)
@@ -533,11 +545,31 @@ export default function DocumentPage({ translations, view = 'all', language = 't
         read: row.isRead,
         documentId: row.id,
         event: row.event,
-      })))
-    } catch (error) {
-      showToast(errorText(error), 'error')
-    }
-  }, [mapperText, errorText, showToast])
+      }))
+      : []
+    const taxCertificateNotifications = taxCertificatesResult.status === 'fulfilled'
+      ? taxCertificatesResult.value.map((row) => {
+        const fill = (template: string, values: Record<string, string>) =>
+          template.replace(/\{(\w+)\}/g, (_match, key: string) => values[key] ?? '')
+        const year = new Intl.DateTimeFormat(copy.dateLocale, { year: 'numeric' }).format(new Date(row.taxYear, 0, 1))
+        return {
+          id: -row.notificationId,
+          title: fill(copy.notifications.taxCertificateTitle, { name: row.employeeName, year }),
+          body: fill(copy.notifications.taxCertificateBody, { reason: row.requestReason ?? '' }),
+          date: row.createdAt,
+          read: row.isRead,
+          taxCertificateNotificationId: row.notificationId,
+          taxCertificateId: row.taxCertificateId,
+          event: 'tax_certificate_requested',
+        }
+      })
+      : []
+    setNotifications([...documentNotifications, ...taxCertificateNotifications].sort(
+      (left, right) => new Date(right.date).getTime() - new Date(left.date).getTime(),
+    ))
+    if (documentsResult.status === 'rejected') showToast(errorText(documentsResult.reason), 'error')
+    if (taxCertificatesResult.status === 'rejected') showToast(errorText(taxCertificatesResult.reason), 'error')
+  }, [mapperText, errorText, showToast, copy.dateLocale, copy.notifications])
   useEffect(() => { if (USE_DB && view === 'notifications') void reloadNotifications() }, [view, reloadNotifications])
   // Real-time หน้าแจ้งเตือน: ไม่ poll ตามเวลา — รีเฟรชเมื่อมีการกระทำ (event) + ตอนกลับมาที่แท็บ
   useEffect(() => {
@@ -1098,8 +1130,11 @@ export default function DocumentPage({ translations, view = 'all', language = 't
 
   const markAllRead = () => {
     if (USE_DB) {
-      if (!canManageNotifications) return
-      markNotificationsRead()
+      if (!canManageNotifications && !canManageTaxCertificates) return
+      const updates: Promise<unknown>[] = []
+      if (canManageNotifications) updates.push(markNotificationsRead())
+      if (canManageTaxCertificates) updates.push(markTaxCertificateNotificationsRead())
+      Promise.all(updates)
         .then(() => reloadNotifications())
         .then(() => { notifyDocChanged(); showToast(copy.notifications.readAll, 'success') })
         .catch((error) => showToast(errorText(error), 'error'))
@@ -1133,14 +1168,19 @@ export default function DocumentPage({ translations, view = 'all', language = 't
     />}
 
     {view === 'notifications' && <DocNotificationsPanel
-      notifications={notifications} emailEnabled={emailEnabled} onEmailEnabled={setEmailEnabled} onReadAll={markAllRead} canManage={canManageNotifications}
+      notifications={notifications} emailEnabled={emailEnabled} onEmailEnabled={setEmailEnabled} onReadAll={markAllRead} canManage={canManageNotifications || canManageTaxCertificates}
       copy={copy}
       tab={notificationTab} onTab={setNotificationTab}
       // คลิกแจ้งเตือน: ทำเครื่องหมายว่าอ่านแล้ว แล้วเปิด popup รายละเอียดเอกสารทันที
       onOpen={(notification) => {
         const docId = notification.documentId ?? null
         if (USE_DB) {
-          if (canManageNotifications) void markNotificationsRead(notification.id)
+          if (notification.taxCertificateNotificationId !== undefined) {
+            void markTaxCertificateNotificationsRead(notification.taxCertificateNotificationId)
+              .then(() => reloadNotifications())
+              .then(() => notifyDocChanged())
+              .catch((error) => showToast(errorText(error), 'error'))
+          } else if (canManageNotifications) void markNotificationsRead(notification.id)
             .then(() => reloadNotifications())
             .then(() => notifyDocChanged())
             .catch((error) => showToast(errorText(error), 'error'))
