@@ -1,0 +1,18 @@
+.email-approval-shell{min-height:100vh;background:#f1f5f9;display:grid;place-items:center;padding:24px;box-sizing:border-box;color:#172033;font-family:Arial,sans-serif}
+.email-approval-card{width:min(100%,620px);background:#fff;border:1px solid #dbe3ec;border-radius:14px;box-shadow:0 16px 42px #16324f18;padding:30px;box-sizing:border-box}
+.email-approval-brand{font-weight:700;color:#123b63;letter-spacing:.03em}
+.email-approval-card h1{font-size:25px;margin:14px 0}
+.email-approval-card p{line-height:1.6;color:#475569}
+.email-approval-details{margin:22px 0;border:1px solid #e2e8f0;border-radius:9px;overflow:hidden}
+.email-approval-details div{display:grid;grid-template-columns:150px 1fr;gap:16px;padding:11px 14px;border-bottom:1px solid #e2e8f0}
+.email-approval-details div:last-child{border-bottom:0}
+.email-approval-details dt{font-weight:600;color:#475569}
+.email-approval-details dd{margin:0;overflow-wrap:anywhere}
+.email-approval-note{display:grid;gap:8px;font-weight:600;margin:20px 0}
+.email-approval-note textarea{font:inherit;border:1px solid #cbd5e1;border-radius:7px;padding:10px;resize:vertical}
+.email-approval-card button{border:0;border-radius:7px;padding:12px 18px;color:white;font:inherit;font-weight:700;cursor:pointer}
+.email-approval-card button.approve{background:#16834a}
+.email-approval-card button.reject{background:#b42318}
+.email-approval-card button:disabled{opacity:.6;cursor:wait}
+.email-approval-error{padding:12px 14px;border-radius:7px;background:#fff1f0;color:#9f1d16;line-height:1.5}
+@media(max-width:520px){.email-approval-card{padding:22px}.email-approval-details div{grid-template-columns:1fr;gap:5px}}

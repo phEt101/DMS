@@ -13,6 +13,7 @@ import type { AuthUser } from './features/auth/types/auth.types'
 import type { PageKey } from './services/routes/pageTypes'
 import { canViewDepartmentModule } from './features/auth/permissions'
 import { SystemLoading } from './components/system-loading'
+import EmailApprovalPage from './features/doc/email-approval-page'
 
 const pathByPage: Record<PageKey, string> = {
   dashboard: '/dashboard',
@@ -100,7 +101,7 @@ function pathMatchesPage(pathname: string, page: PageKey) {
     || (page === 'projects-cm' && /^\/projects\/cm\/[A-Za-z0-9_-]+$/.test(normalized))
 }
 
-export default function App() {
+function AuthenticatedApp() {
   const { user, isLoading, logout } = useAuth()
   // หน้ารีเซ็ทรหัสผ่านแบบไม่ตรวจสอบตัวตน (ทดสอบเท่านั้น) — /reset-password
   const [showResetPassword, setShowResetPassword] = useState(() => window.location.pathname === '/reset-password')
@@ -186,4 +187,9 @@ export default function App() {
       </main>
     </div>
   </div>
+}
+
+export default function App() {
+  if (window.location.hash.startsWith('#email-approval/')) return <EmailApprovalPage />
+  return <AuthenticatedApp />
 }

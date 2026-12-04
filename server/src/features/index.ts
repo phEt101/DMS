@@ -26,6 +26,7 @@ import { payslipsRouter } from "./payslips/routes/payslips.routes.js";
 import { announcementsRouter } from "./announcements/routes/announcements.routes.js";
 import { asyncHandler } from "../middleware/errors.js";
 import { requireAuth } from "./auth/middleware/require-auth.middleware.js";
+import { emailApprovalRouter } from './email/routes/email-approval.routes.js'
 
 export const apiRouter = Router();
 apiRouter.use("/health", healthRouter);
@@ -44,6 +45,8 @@ apiRouter.get("/branding/:file", (req, res) => {
   res.sendFile(resolved);
 });
 apiRouter.use("/auth", authRouter);
+// One-time email approvals use bearer tokens in POST bodies and do not require a DMS session.
+apiRouter.use('/email-approval', emailApprovalRouter)
 
 apiRouter.use(asyncHandler(requireAuth));
 
