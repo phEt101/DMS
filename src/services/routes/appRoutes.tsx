@@ -9,7 +9,6 @@ import SettingsUsersPage from '../../features/settings/users/page'
 import SettingsUserAccessPage from '../../features/settings/users/user-access-page'
 import SettingsActivityPage from '../../features/settings/activity/page'
 import SettingsSessionsPage from '../../features/settings/sessions/page'
-import ResetPasswordSettingsPage from '../../features/settings/reset-password/page'
 import type { Language, Translations } from '../../locales'
 import DocumentPage from '../../features/doc/page'
 import PayslipsPage from '../../features/doc/payslips/page'
@@ -26,7 +25,6 @@ export function buildPages(translations: Translations, language: Language, onNav
     report: <ReportPage translations={translations} language={language} />,
     'settings-user': <SettingsUsersPage translations={translations} />,
     'settings-user-access': <SettingsUserAccessPage translations={translations} />,
-    'settings-reset-password': <ResetPasswordSettingsPage translations={translations} />,
     'settings-roles': <SettingsAccessPage translations={translations} section="roles" />,
     'settings-departments': <SettingsAccessPage translations={translations} section="departments" />,
     'settings-permissions': <SettingsAccessPage translations={translations} section="permissions" />,

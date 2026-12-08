@@ -38,3 +38,20 @@ export function documentEmail(event: 'submitted' | 'approved' | 'rejected', data
   const text = `Boswell DMS - ${title}\n${values.map(([label, value]) => `${label}: ${value}`).join('\n')}${data.approvalLinks ? `\nอนุมัติ: ${data.approvalLinks.approve}\nปฏิเสธ: ${data.approvalLinks.reject}\nเปิดลิงก์แล้วต้องยืนยันอีกครั้งก่อนบันทึกผล` : ''}\nเข้าสู่ระบบ: ${data.appUrl}`
   return { subject: `[Boswell DMS] ${title}: ${data.requestNo}`, html, text }
 }
+
+export function passwordResetEmail(resetUrl: string) {
+  const link = escapeHtml(resetUrl)
+  return {
+    subject: '[Boswell DMS] รีเซ็ตรหัสผ่าน',
+    html: `<!doctype html><html><body style="margin:0;background:#f1f5f9;font-family:Arial,sans-serif;color:#172033"><main style="max-width:600px;margin:24px auto;background:#fff;border-radius:12px;overflow:hidden"><header style="background:#123b63;color:#fff;padding:22px 28px"><strong>Boswell DMS</strong><h1 style="font-size:22px;margin:14px 0 0">รีเซ็ตรหัสผ่าน</h1></header><section style="padding:24px 28px"><p>เราได้รับคำขอรีเซ็ตรหัสผ่านบัญชี Boswell DMS ของคุณ ลิงก์นี้ใช้ได้ 15 นาทีและใช้ได้ครั้งเดียว</p><p style="margin-top:24px"><a href="${link}" style="display:inline-block;background:#1769aa;color:#fff;padding:12px 20px;border-radius:6px;text-decoration:none">ตั้งรหัสผ่านใหม่</a></p><p>หากคุณไม่ได้เป็นผู้ขอ สามารถเพิกเฉยต่ออีเมลนี้ได้</p></section></main></body></html>`,
+    text: `Boswell DMS - รีเซ็ตรหัสผ่าน\nเปิดลิงก์นี้เพื่อตั้งรหัสผ่านใหม่ (ใช้ได้ 15 นาทีและครั้งเดียว):\n${resetUrl}\nหากคุณไม่ได้เป็นผู้ขอ สามารถเพิกเฉยต่ออีเมลนี้ได้`,
+  }
+}
+
+export function passwordResetSuccessEmail() {
+  return {
+    subject: '[Boswell DMS] เปลี่ยนรหัสผ่านแล้ว',
+    html: '<!doctype html><html><body style="font-family:Arial,sans-serif;color:#172033"><main style="max-width:600px;margin:24px auto;padding:24px;background:#fff"><strong>Boswell DMS</strong><h1>เปลี่ยนรหัสผ่านแล้ว</h1><p>รหัสผ่านบัญชีของคุณถูกเปลี่ยนเรียบร้อยแล้ว และระบบได้ออกจากระบบอุปกรณ์เดิมทั้งหมด</p><p>หากคุณไม่ได้ดำเนินการนี้ โปรดติดต่อผู้ดูแลระบบทันที</p></main></body></html>',
+    text: 'Boswell DMS - เปลี่ยนรหัสผ่านแล้ว\nรหัสผ่านบัญชีของคุณถูกเปลี่ยนและออกจากระบบอุปกรณ์เดิมทั้งหมดแล้ว หากคุณไม่ได้ดำเนินการนี้ โปรดติดต่อผู้ดูแลระบบทันที',
+  }
+}

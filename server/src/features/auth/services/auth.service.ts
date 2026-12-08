@@ -6,7 +6,7 @@ import * as authRepository from "../repositories/auth.repository.js";
 export const SESSION_COOKIE_NAME = "dms_session";
 const SESSION_DURATION_MS = 8 * 60 * 60 * 1000;
 
-const BCRYPT_ROUNDS = 12;
+export const BCRYPT_ROUNDS = 12;
 
 const dummyPasswordHashPromise = bcrypt.hash(
   randomBytes(32).toString("hex"),
@@ -85,6 +85,7 @@ export async function login(input: LoginInput): Promise<LoginResult> {
   if (!canLogin) {
     throw new AuthenticationError();
   }
+  if (!user.passwordHash) throw new AuthenticationError();
 
   function phoneLookupDigits(phone: string): string[] {
     const digits = phone.replace(/\D/g, "");
@@ -99,13 +100,15 @@ export async function login(input: LoginInput): Promise<LoginResult> {
   const tokenHash = hashSessionToken(token);
   const expiresAt = createSessionExpiry();
 
-  await authRepository.createSession({
+  const sessionId = await authRepository.createSession({
     userId: user.id,
+    expectedPasswordHash: user.passwordHash,
     tokenHash,
     expiresAt,
     ipAddress: input.ipAddress ?? null,
     userAgent: input.userAgent ?? null,
   });
+  if (sessionId === null) throw new AuthenticationError();
 
   const permissions = await authRepository.findEffectivePermissionsByUserId(user.roleId, user.id);
   const departmentModules = await authRepository.findEffectiveModuleNames(user.departmentId, user.id);
@@ -160,17 +163,3 @@ export async function changeOwnPassword(
   await authRepository.updateOwnPasswordHash(userId, await bcrypt.hash(newPassword, BCRYPT_ROUNDS));
   await authRepository.revokeOtherSessions(userId, sessionId);
 }
-
-// ⚠️ ใช้เพื่อการทดสอบเท่านั้น (หน้ารีเซ็ทรหัสผ่านไม่ตรวจสอบตัวตน) — ต้องลบก่อนขึ้น production
-export async function resetPasswordByEmail(input: {
-  email: string;
-  newPassword: string;
-}): Promise<{ userId: number } | null> {
-  const user = await authRepository.findUserByEmail(input.email.trim().toLowerCase());
-  if (!user) return null;
-  await authRepository.updateOwnPasswordHash(user.id, await bcrypt.hash(input.newPassword, BCRYPT_ROUNDS));
-  // เปลี่ยนรหัสผ่านแล้วบังคับ logout ทุกเครื่องของ user นี้ ให้ล็อกอินใหม่ด้วยรหัสใหม่
-  await authRepository.revokeAllSessions(user.id);
-  return { userId: user.id };
-}
-//-------------------------------

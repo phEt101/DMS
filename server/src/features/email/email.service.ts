@@ -2,7 +2,7 @@ import nodemailer, { type Transporter } from 'nodemailer'
 import type { RowDataPacket } from 'mysql2'
 import { env } from '../../config/env.js'
 import { db } from '../../config/database.js'
-import { documentEmail } from './email.templates.js'
+import { documentEmail, passwordResetEmail, passwordResetSuccessEmail } from './email.templates.js'
 import { createEmailApprovalLinks, type ApprovalStage } from './email-approval.service.js'
 
 const INTERNAL_DOMAIN = 'boswell.co.th'
@@ -28,6 +28,14 @@ function smtpTransport(): Transporter {
 
 export async function verifySmtp(): Promise<void> {
   await smtpTransport().verify()
+}
+
+export async function sendPasswordResetEmail(to: string, resetUrl: string): Promise<void> {
+  await sendInternalEmail({ to: [to], ...passwordResetEmail(resetUrl) })
+}
+
+export async function sendPasswordResetSuccessEmail(to: string): Promise<void> {
+  await sendInternalEmail({ to: [to], ...passwordResetSuccessEmail() })
 }
 
 export async function sendInternalEmail(input: { to: string[]; cc?: string[]; bcc?: string[]; subject: string; html: string; text: string }): Promise<void> {

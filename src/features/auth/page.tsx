@@ -190,6 +190,10 @@ export default function LoginPage({
               </button>
             </label>
 
+          <a className="signin-forgot-password" href="/forgot-password">
+            {language === 'th' ? 'ลืมรหัสผ่าน?' : 'Forgot password?'}
+          </a>
+
             <button
               type="submit"
               className="signin-submit"

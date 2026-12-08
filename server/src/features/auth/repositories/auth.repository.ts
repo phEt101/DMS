@@ -20,6 +20,7 @@ export interface AuthUserRow extends RowDataPacket {
 
 export interface CreateSessionInput {
   userId: number;
+  expectedPasswordHash: string;
   tokenHash: string;
   expiresAt: Date;
   ipAddress: string | null;
@@ -117,20 +118,37 @@ export async function findUserByPhone(phoneDigits: string[]): Promise<AuthUserRo
 
 export async function createSession(
   input: CreateSessionInput,
-): Promise<number> {
-  const { userId, tokenHash, expiresAt, ipAddress, userAgent } = input;
-  const [result] = await db.execute<ResultSetHeader>(
-    `INSERT INTO user_sessions (
-        user_id, 
-        token_hash, 
-        expires_at, 
-        ip_address, 
-        user_agent
-    )
-    VALUES (?, ?, ?, ?, ?)`,
-    [userId, tokenHash, expiresAt, ipAddress, userAgent],
-  );
-  return result.insertId;
+): Promise<number | null> {
+  const { userId, expectedPasswordHash, tokenHash, expiresAt, ipAddress, userAgent } = input;
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [users] = await connection.execute<(RowDataPacket & { id: number })[]>(
+      `SELECT users.id FROM users
+         INNER JOIN roles ON roles.id = users.role_id
+         INNER JOIN companies ON companies.id = users.company_id
+        WHERE users.id = ? AND users.password_hash = ? AND users.is_active = 1
+          AND users.deleted_at IS NULL AND roles.is_active = 1 AND roles.deleted_at IS NULL
+          AND companies.is_active = 1 AND companies.deleted_at IS NULL
+        FOR UPDATE`, [userId, expectedPasswordHash],
+    );
+    if (!users[0]) {
+      await connection.rollback();
+      return null;
+    }
+    const [result] = await connection.execute<ResultSetHeader>(
+      `INSERT INTO user_sessions (user_id, token_hash, expires_at, ip_address, user_agent)
+       VALUES (?, ?, ?, ?, ?)`,
+      [userId, tokenHash, expiresAt, ipAddress, userAgent],
+    );
+    await connection.commit();
+    return result.insertId;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
 }
 
 export async function findSessionByTokenHash(
@@ -380,14 +398,170 @@ export async function revokeOtherSessions(userId: number, keepSessionId: number)
     [userId, keepSessionId],
   );
 }
-//รีเซ็ทรหัสผ่านแบบไม่ตรวจสอบตัวตน (ใช้เพื่อการทดสอบเท่านั้น — ต้องลบก่อนขึ้น production)
-export async function revokeAllSessions(userId: number): Promise<void> {
-  await db.execute(
-    `UPDATE user_sessions
-     SET revoked_at = CURRENT_TIMESTAMP
-     WHERE user_id = ?
-       AND revoked_at IS NULL`,
-    [userId],
-  );
+export interface PasswordResetTarget extends RowDataPacket {
+  id: number
+  email: string
 }
-//-------------------------------
+
+export async function findActivePasswordResetTarget(email: string): Promise<PasswordResetTarget | null> {
+  const [rows] = await db.execute<PasswordResetTarget[]>(
+    `SELECT users.id, users.email
+       FROM users
+       INNER JOIN roles ON roles.id = users.role_id
+       INNER JOIN companies ON companies.id = users.company_id
+       LEFT JOIN departments ON departments.id = users.department_id
+         AND departments.company_id = users.company_id AND departments.deleted_at IS NULL
+      WHERE users.email = ? AND LOWER(SUBSTRING_INDEX(users.email, '@', -1)) = 'boswell.co.th'
+        AND users.is_active = 1 AND users.deleted_at IS NULL
+        AND roles.is_active = 1 AND roles.deleted_at IS NULL
+        AND companies.is_active = 1 AND companies.deleted_at IS NULL
+        AND (users.department_id IS NULL OR departments.id IS NOT NULL)
+      LIMIT 1`, [email],
+  )
+  return rows[0] ?? null
+}
+
+export async function createPasswordResetToken(userId: number, tokenHash: string): Promise<boolean> {
+  const connection = await db.getConnection()
+  try {
+    await connection.beginTransaction()
+    const [users] = await connection.execute<(RowDataPacket & { id: number })[]>(
+      `SELECT users.id FROM users
+         INNER JOIN roles ON roles.id = users.role_id
+         INNER JOIN companies ON companies.id = users.company_id
+         LEFT JOIN departments ON departments.id = users.department_id
+           AND departments.company_id = users.company_id AND departments.deleted_at IS NULL
+        WHERE users.id = ? AND LOWER(SUBSTRING_INDEX(users.email, '@', -1)) = 'boswell.co.th'
+          AND users.is_active = 1 AND users.deleted_at IS NULL
+          AND roles.is_active = 1 AND roles.deleted_at IS NULL
+          AND companies.is_active = 1 AND companies.deleted_at IS NULL
+          AND (users.department_id IS NULL OR departments.id IS NOT NULL)
+        FOR UPDATE`, [userId],
+    )
+    if (!users[0]) {
+      await connection.rollback()
+      return false
+    }
+    await connection.execute(
+      `UPDATE password_reset_tokens SET revoked_at = CURRENT_TIMESTAMP
+        WHERE user_id = ? AND used_at IS NULL AND revoked_at IS NULL`, [userId],
+    )
+    await connection.execute(
+      `INSERT INTO password_reset_tokens (user_id, token_hash, expires_at)
+       VALUES (?, ?, DATE_ADD(CURRENT_TIMESTAMP, INTERVAL 15 MINUTE))`, [userId, tokenHash],
+    )
+    await connection.commit()
+    return true
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
+}
+
+export interface PasswordResetTokenRow extends RowDataPacket {
+  userId: number
+  email: string
+  expiresAt: Date
+  usedAt: Date | null
+  revokedAt: Date | null
+  isActive: boolean
+}
+
+export async function findValidPasswordResetToken(tokenHash: string): Promise<PasswordResetTokenRow | null> {
+  const [rows] = await db.execute<PasswordResetTokenRow[]>(
+    `SELECT token.user_id AS userId, users.email, token.expires_at AS expiresAt,
+            token.used_at AS usedAt, token.revoked_at AS revokedAt, users.is_active AS isActive
+       FROM password_reset_tokens token
+       INNER JOIN users ON users.id = token.user_id
+       INNER JOIN roles ON roles.id = users.role_id
+       INNER JOIN companies ON companies.id = users.company_id
+        LEFT JOIN departments ON departments.id = users.department_id
+          AND departments.company_id = users.company_id AND departments.deleted_at IS NULL
+      WHERE token.token_hash = ? AND token.used_at IS NULL AND token.revoked_at IS NULL
+        AND token.expires_at > CURRENT_TIMESTAMP
+        AND LOWER(SUBSTRING_INDEX(users.email, '@', -1)) = 'boswell.co.th'
+        AND users.is_active = 1 AND users.deleted_at IS NULL
+        AND roles.is_active = 1 AND roles.deleted_at IS NULL
+        AND companies.is_active = 1 AND companies.deleted_at IS NULL
+        AND (users.department_id IS NULL OR departments.id IS NOT NULL)
+      LIMIT 1`, [tokenHash],
+  )
+  return rows[0] ?? null
+}
+
+export async function revokePasswordResetToken(tokenHash: string): Promise<void> {
+  await db.execute(
+    `UPDATE password_reset_tokens SET revoked_at = CURRENT_TIMESTAMP
+      WHERE token_hash = ? AND used_at IS NULL AND revoked_at IS NULL`, [tokenHash],
+  )
+}
+
+export async function completePasswordReset(tokenHash: string, passwordHash: string): Promise<{ userId: number; email: string } | null> {
+  // The initial lookup is non-locking. Every transaction then locks the account row first,
+  // giving concurrent resets for the same account a consistent lock order.
+  const [owners] = await db.execute<(RowDataPacket & { userId: number })[]>(
+    'SELECT user_id AS userId FROM password_reset_tokens WHERE token_hash = ? LIMIT 1', [tokenHash],
+  )
+  const userId = owners[0]?.userId
+  if (!userId) return null
+
+  const connection = await db.getConnection()
+  try {
+    await connection.beginTransaction()
+    const [users] = await connection.execute<(RowDataPacket & { id: number; email: string })[]>(
+      `SELECT users.id, users.email FROM users
+         INNER JOIN roles ON roles.id = users.role_id
+         INNER JOIN companies ON companies.id = users.company_id
+         LEFT JOIN departments ON departments.id = users.department_id
+           AND departments.company_id = users.company_id AND departments.deleted_at IS NULL
+        WHERE users.id = ? AND LOWER(SUBSTRING_INDEX(users.email, '@', -1)) = 'boswell.co.th'
+          AND users.is_active = 1 AND users.deleted_at IS NULL
+          AND roles.is_active = 1 AND roles.deleted_at IS NULL
+          AND companies.is_active = 1 AND companies.deleted_at IS NULL
+          AND (users.department_id IS NULL OR departments.id IS NOT NULL)
+        FOR UPDATE`, [userId],
+    )
+    const user = users[0]
+    if (!user) {
+      await connection.rollback()
+      return null
+    }
+    const [tokens] = await connection.execute<(RowDataPacket & { id: number })[]>(
+      `SELECT id FROM password_reset_tokens
+        WHERE token_hash = ? AND user_id = ? AND used_at IS NULL AND revoked_at IS NULL
+          AND expires_at > CURRENT_TIMESTAMP
+        FOR UPDATE`, [tokenHash, userId],
+    )
+    const token = tokens[0]
+    if (!token) {
+      await connection.rollback()
+      return null
+    }
+    const [claimed] = await connection.execute<ResultSetHeader>(
+      `UPDATE password_reset_tokens SET used_at = CURRENT_TIMESTAMP
+        WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > CURRENT_TIMESTAMP`, [token.id],
+    )
+    if (claimed.affectedRows !== 1) {
+      await connection.rollback()
+      return null
+    }
+    await connection.execute('UPDATE users SET password_hash = ? WHERE id = ?', [passwordHash, userId])
+    await connection.execute(
+      `UPDATE password_reset_tokens SET revoked_at = CURRENT_TIMESTAMP
+        WHERE user_id = ? AND id <> ? AND used_at IS NULL AND revoked_at IS NULL`, [userId, token.id],
+    )
+    await connection.execute(
+      `UPDATE user_sessions SET revoked_at = CURRENT_TIMESTAMP
+        WHERE user_id = ? AND revoked_at IS NULL`, [userId],
+    )
+    await connection.commit()
+    return { userId: Number(user.id), email: user.email }
+  } catch (error) {
+    await connection.rollback()
+    throw error
+  } finally {
+    connection.release()
+  }
+}

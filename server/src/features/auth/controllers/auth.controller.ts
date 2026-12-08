@@ -4,7 +4,7 @@ import { env } from "../../../config/env.js";
 import { httpError } from "../../../middleware/errors.js";
 import { logActivity } from "../../settings/activity/repositories/activity.repository.js";
 import * as authService from "../services/auth.service.js";
-import { isResetPasswordEnabled } from "../../settings/app-settings/services/app-settings.service.js";
+import * as passwordResetService from '../services/password-reset.service.js'
 
 interface LoginPayload {
   identifier: string;
@@ -155,35 +155,42 @@ export const updateProfile: RequestHandler = async (req, res) => {
   res.json({ data: { ...req.user, name } });
 };
 
-// ⚠️ หน้ารีเซ็ทรหัสผ่านแบบไม่ตรวจสอบตัวตน (ใช้เพื่อการทดสอบเท่านั้น — ต้องลบก่อนขึ้น production)
-// ใส่แค่อีเมล + รหัสผ่านใหม่ ก็เปลี่ยนรหัสผ่านได้ทันที และ revoke session ทั้งหมดของ user นั้น
-export const resetPassword: RequestHandler = async (req, res, next) => {
-  try {
-    if (!(await isResetPasswordEnabled())) throw httpError(403, "หน้ารีเซ็ทรหัสผ่านถูกปิดอยู่");
-    const body = readBody(req.body);
-    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
-    const newPassword = typeof body.newPassword === "string" ? body.newPassword : "";
-    if (!email || !newPassword) throw httpError(400, "Email and new password are required");
-    if (!/^\S+@\S+\.\S+$/.test(email)) throw httpError(400, "Invalid email format");
-    if (newPassword.length < 8) throw httpError(400, "Password must be at least 8 characters");
-    if (newPassword.length > 255) throw httpError(400, "Password is too long");
-    const result = await authService.resetPasswordByEmail({ email, newPassword });
-    if (!result) throw httpError(404, "ไม่พบบัญชีผู้ใช้งานนี้ในระบบ");
-    await logActivity({
-      userId: result.userId,
-      module: "authentication",
-      action: "password_reset",
-      entityType: "user",
-      entityId: result.userId,
-      details: { via: "reset-password-page" },
-      ipAddress: req.ip,
-    });
-    res.status(204).end();
-  } catch (error) {
-    next(error);
+export const requestPasswordReset: RequestHandler = async (req, res) => {
+  const body = readBody(req.body);
+  const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+  if (!email || email.length > 255 || !/^\S+@\S+\.\S+$/.test(email)) {
+    throw httpError(400, "กรุณากรอกอีเมลให้ถูกต้อง");
   }
+  await passwordResetService.requestPasswordReset(email);
+  res.setHeader("Cache-Control", "no-store");
+  res.status(202).json({ message: passwordResetService.PASSWORD_RESET_REQUEST_MESSAGE });
 };
-//-----------------------------------------
+
+export const previewPasswordReset: RequestHandler = async (req, res) => {
+  const body = readBody(req.body);
+  const token = typeof body.token === "string" ? body.token : "";
+  const valid = await passwordResetService.previewPasswordReset(token);
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ valid });
+};
+
+export const confirmPasswordReset: RequestHandler = async (req, res) => {
+  const body = readBody(req.body);
+  const token = typeof body.token === "string" ? body.token : "";
+  const password = typeof body.password === "string" ? body.password : "";
+  const confirmation = typeof body.confirmation === "string" ? body.confirmation : "";
+  if (!token || !password || !confirmation) throw httpError(400, "กรุณากรอกข้อมูลให้ครบถ้วน");
+  const result = await passwordResetService.completePasswordReset({ token, password, confirmation });
+  if (result.validationError === "mismatch") throw httpError(400, "รหัสผ่านทั้งสองช่องไม่ตรงกัน");
+  if (result.validationError === "too_short") throw httpError(400, "Password must be at least 8 characters");
+  if (result.validationError === "too_long") throw httpError(400, "Password is too long");
+  if (!result.completed) throw httpError(400, "ลิงก์รีเซ็ตรหัสผ่านไม่ถูกต้อง หมดอายุ หรือถูกใช้แล้ว");
+  res.clearCookie(authService.SESSION_COOKIE_NAME, {
+    httpOnly: true, secure: env.cookieSecure, sameSite: "lax", path: "/",
+  });
+  res.setHeader("Cache-Control", "no-store");
+  res.status(204).end();
+};
 export const changePassword: RequestHandler = async (req, res, next) => {
   if (!req.user || req.sessionId === undefined) throw httpError(401, "Authentication required");
 
