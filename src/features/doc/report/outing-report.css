@@ -190,20 +190,26 @@
   flex-direction: column;
   gap: 16px;
   padding: 16px;
-  overflow-x: auto;
+  overflow: hidden; /* กันสไลบาร์และเนื้อหาล้นออกนอกกรอบบนจอ */
   border: 1px solid #e3e8f2;
   border-radius: 18px;
   background: #eef1f7;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.outing-report-sheets::-webkit-scrollbar {
+  display: none;
 }
 
 .outing-report-paper {
   box-sizing: border-box;
   flex: none;
-  width: 297mm;
+  width: min(297mm, 100%);
   margin: 0 auto;
   padding: 8mm;
   background: #fff;
   box-shadow: 0 2px 10px rgba(28, 37, 64, 0.12);
+  height: auto;
 }
 
 /* ================= Responsive ================= */
@@ -215,5 +221,75 @@
 
   .outing-report-paper {
     margin: 0;
+  }
+}
+
+/* ================= Print mode: พิมพ์เฉพาะกระดาษเท่านั้น =================
+   พิมพ์จากหน้าจอจริง (window.print) เหมือนสมุดบันทึกการลา: ซ่อนทุกส่วนของแอป
+   แล้วแสดงเฉพาะแผ่นรายงาน ใช้ขนาด A4 แนวนอนและขอบ 8mm เท่ากับ documents-responsive.css */
+@page {
+  size: A4 landscape;
+  margin: 8mm;
+}
+
+@media print {
+  body:has(.outing-report-sheets) {
+    background: #fff !important;
+  }
+
+  body:has(.outing-report-sheets) .app-shell * {
+    visibility: hidden;
+  }
+
+  body:has(.outing-report-sheets) .outing-report-sheets,
+  body:has(.outing-report-sheets) .outing-report-sheets * {
+    visibility: visible;
+  }
+
+  body:has(.outing-report-sheets) .outing-report-page {
+    position: absolute;
+    inset: 0;
+    display: block;
+    gap: 0;
+    margin: 0;
+    padding: 0;
+    max-width: none;
+    background: #fff;
+  }
+
+  /* ซ่อนส่วนที่ไม่ใช่กระดาษรายงาน (หัวข้อ ตัวกรอง ปุ่ม สถานะ) */
+  .outing-report-header,
+  .outing-report-metrics,
+  .outing-report-filters,
+  .outing-report-hint,
+  .outing-report-status,
+  .outing-report-error {
+    display: none !important;
+  }
+
+  .outing-report-sheets {
+    display: block;
+    gap: 0;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    background: transparent;
+    overflow: visible;
+    box-shadow: none;
+  }
+
+  .outing-report-paper {
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    background: #fff;
+    box-shadow: none;
+    border: 0;
+    page-break-after: always;
+    page-break-inside: avoid;
+  }
+
+  .outing-report-paper:last-child {
+    page-break-after: auto;
   }
 }
