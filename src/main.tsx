@@ -2,6 +2,7 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import App from './App'
+import AppErrorBoundary from './components/app-error-boundary'
 import { AuthProvider } from './features/auth/components/auth-provider'
 import { ToastProvider } from './components/toast-provider'
 import { ConfirmDialogProvider } from './components/confirm-dialog-provider'
@@ -16,7 +17,7 @@ ReactDOM.createRoot(root).render(
       <AuthProvider>
         <ToastProvider>
           <ConfirmDialogProvider>
-            <App />
+            <AppErrorBoundary><App /></AppErrorBoundary>
           </ConfirmDialogProvider>
         </ToastProvider>
       </AuthProvider>

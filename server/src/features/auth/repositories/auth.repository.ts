@@ -51,6 +51,264 @@ export interface ActiveCompanyRow extends RowDataPacket {
   logoUrl: string | null;
 }
 
+export interface CompanyMembershipRow extends RowDataPacket {
+  companyUserId: number;
+  companyId: number;
+  companyName: string;
+  companyLogoUrl: string | null;
+  membershipStatus: 'active' | 'suspended' | 'ended';
+  departmentId: number | null;
+  departmentName: string | null;
+  roleNames: string | null;
+  roleIds: string | null;
+}
+
+const membershipSelect = `
+  SELECT cu.id AS companyUserId, c.id AS companyId, c.name AS companyName,
+         c.logo_url AS companyLogoUrl, cu.membership_status AS membershipStatus,
+         cu.department_id AS departmentId, d.name AS departmentName,
+         GROUP_CONCAT(DISTINCT cr.name ORDER BY cr.name SEPARATOR ',') AS roleNames,
+         GROUP_CONCAT(DISTINCT COALESCE(cr.source_role_id, cr.id) ORDER BY COALESCE(cr.source_role_id, cr.id) SEPARATOR ',') AS roleIds
+    FROM company_users cu
+    JOIN companies c ON c.id = cu.company_id
+    LEFT JOIN departments d ON d.id = cu.department_id AND d.company_id = cu.company_id
+    LEFT JOIN company_user_roles cur ON cur.company_user_id = cu.id AND cur.company_id = cu.company_id
+    LEFT JOIN company_roles cr ON cr.id = cur.company_role_id AND cr.company_id = cu.company_id
+`;
+
+export async function findCompanyMemberships(userId: number): Promise<CompanyMembershipRow[]> {
+  const [rows] = await db.execute<CompanyMembershipRow[]>(
+    `${membershipSelect}
+     WHERE cu.user_id = ? AND cu.membership_status = 'active'
+       AND c.is_active = 1 AND c.deleted_at IS NULL
+     GROUP BY cu.id, c.id, c.name, c.logo_url, cu.membership_status,
+              cu.department_id, d.name
+     ORDER BY c.name, c.id`, [userId]);
+  return rows;
+}
+
+export async function findCompanyMembership(userId: number, companyId: number): Promise<CompanyMembershipRow | null> {
+  const [rows] = await db.execute<CompanyMembershipRow[]>(
+    `${membershipSelect}
+     WHERE cu.user_id = ? AND cu.company_id = ? AND cu.membership_status = 'active'
+       AND c.is_active = 1 AND c.deleted_at IS NULL
+     GROUP BY cu.id, c.id, c.name, c.logo_url, cu.membership_status,
+              cu.department_id, d.name LIMIT 1`, [userId, companyId]);
+  return rows[0] ?? null;
+}
+
+export async function isSystemAdmin(userId: number): Promise<boolean> {
+  const [rows] = await db.execute<(RowDataPacket & { found: number })[]>(
+    `SELECT 1 AS found FROM system_user_roles WHERE user_id = ? AND role_key = 'system_admin' LIMIT 1`, [userId]);
+  return rows.length > 0;
+}
+
+async function findMembershipRolePermissions(companyUserId: number): Promise<AuthPermissionRow[]> {
+  const [companyRows] = await db.execute<AuthPermissionRow[]>(
+    `SELECT DISTINCT p.id, p.name, pm.name AS module,
+            pm.icon_name AS moduleIconName, pm.sort_order AS moduleSortOrder
+       FROM company_user_roles cur
+       JOIN company_roles cr ON cr.id = cur.company_role_id AND cr.company_id = cur.company_id
+       JOIN company_role_permissions crp ON crp.company_role_id = cr.id AND crp.company_id = cr.company_id
+       JOIN permissions p ON p.id = crp.permission_id
+       JOIN permission_modules pm ON pm.id = p.module_id
+      WHERE cur.company_user_id = ? AND cr.is_active = 1 AND cr.deleted_at IS NULL
+        AND p.is_active = 1 AND p.deleted_at IS NULL AND pm.is_active = 1 AND pm.deleted_at IS NULL`, [companyUserId]);
+  const [legacyRows] = await db.execute<AuthPermissionRow[]>(
+    `SELECT DISTINCT p.id, p.name, pm.name AS module,
+            pm.icon_name AS moduleIconName, pm.sort_order AS moduleSortOrder
+       FROM company_user_roles cur
+       JOIN company_roles cr ON cr.id = cur.company_role_id AND cr.company_id = cur.company_id
+       JOIN role_permissions rp ON rp.role_id = cr.source_role_id
+       JOIN permissions p ON p.id = rp.permission_id
+       JOIN permission_modules pm ON pm.id = p.module_id
+      WHERE cur.company_user_id = ? AND cr.source_role_id IS NOT NULL
+        AND p.is_active = 1 AND p.deleted_at IS NULL AND pm.is_active = 1 AND pm.deleted_at IS NULL`, [companyUserId]);
+  const [hrRows] = await db.execute<AuthPermissionRow[]>(
+    `SELECT DISTINCT p.id, p.name, pm.name AS module,
+            pm.icon_name AS moduleIconName, pm.sort_order AS moduleSortOrder
+       FROM company_users cu
+       JOIN departments d ON d.id = cu.department_id AND d.company_id = cu.company_id
+       JOIN permissions p ON p.name IN (
+         'พิจารณาเอกสาร', 'จัดการนโยบายการลา', 'ยกเลิกเอกสาร', 'ส่งออกสมุดบันทึกการลา',
+         'ดูรายงานออกนอกสถานที่', 'เพิ่มข้อมูลพนักงาน', 'แก้ไขข้อมูลพนักงาน',
+         'กำหนดขั้นตอนการยื่นเอกสาร', 'จัดการการแจ้งเตือน', 'จัดการสลิปเงินเดือน',
+         'สร้างผู้ใช้งาน', 'แก้ไขผู้ใช้งาน'
+       ) AND p.is_active = 1 AND p.deleted_at IS NULL
+       JOIN permission_modules pm ON pm.id = p.module_id AND pm.is_active = 1 AND pm.deleted_at IS NULL
+      WHERE cu.id = ? AND cu.membership_status = 'active' AND LOWER(TRIM(d.name)) = 'hr div.'`, [companyUserId]);
+  const [contextRows] = await db.execute<(RowDataPacket & { departmentName: string | null; roleNames: string | null; status: string })[]>(
+    `SELECT d.name AS departmentName, GROUP_CONCAT(DISTINCT cr.name SEPARATOR ',') AS roleNames,
+            cu.membership_status AS status
+       FROM company_users cu
+       LEFT JOIN departments d ON d.id = cu.department_id AND d.company_id = cu.company_id
+       LEFT JOIN company_user_roles cur ON cur.company_user_id = cu.id AND cur.company_id = cu.company_id
+       LEFT JOIN company_roles cr ON cr.id = cur.company_role_id AND cr.company_id = cu.company_id
+      WHERE cu.id = ? GROUP BY cu.id, d.name, cu.membership_status LIMIT 1`, [companyUserId]);
+  const context = contextRows[0];
+  const isHr = context?.status === 'active' && String(context.departmentName ?? '').trim().toLowerCase() === 'hr div.';
+  const roles = new Set(String(context?.roleNames ?? '').split(',').map((name) => name.trim().toLowerCase()));
+  const hrOnly = new Set([
+    'จัดการนโยบายการลา', 'เพิ่มข้อมูลพนักงาน', 'แก้ไขข้อมูลพนักงาน',
+    'กำหนดขั้นตอนการยื่นเอกสาร', 'จัดการสลิปเงินเดือน', 'สร้างผู้ใช้งาน', 'แก้ไขผู้ใช้งาน',
+  ]);
+  const rows = [...new Map([...companyRows, ...legacyRows, ...hrRows].map((row) => [Number(row.id), row])).values()];
+  return rows.filter((row) => {
+    if (isHr) return true;
+    if (hrOnly.has(row.name)) return false;
+    if (row.name === 'พิจารณาเอกสาร' && !['manager', 'executive', 'admin'].some((role) => roles.has(role))) return false;
+    return true;
+  });
+}
+
+export async function findCompanyPermissions(companyUserId: number): Promise<AuthPermissionRow[]> {
+  const baseRows = await findMembershipRolePermissions(companyUserId);
+  const [overrides] = await db.execute<(AuthPermissionRow & { effect: 'grant' | 'deny' })[]>(
+    `SELECT p.id, p.name, pm.name AS module, pm.icon_name AS moduleIconName,
+            pm.sort_order AS moduleSortOrder, o.effect
+       FROM company_user_permission_overrides o
+       JOIN permissions p ON p.id = o.permission_id
+       JOIN permission_modules pm ON pm.id = p.module_id
+      WHERE o.company_user_id = ? AND p.is_active = 1 AND p.deleted_at IS NULL
+        AND pm.is_active = 1 AND pm.deleted_at IS NULL`, [companyUserId]);
+  const denied = new Set(overrides.filter((row) => row.effect === 'deny').map((row) => row.name));
+  const granted = overrides.filter((row) => row.effect === 'grant' && !baseRows.some((item) => item.name === row.name));
+  return [...baseRows.filter((row) => !denied.has(row.name)),
+    ...granted.map(({ effect: _effect, ...row }) => row)];
+}
+
+export async function findCompanyRolePermissions(companyUserId: number): Promise<AuthPermissionRow[]> {
+  return findMembershipRolePermissions(companyUserId);
+}
+
+export async function findCompanyBaseModuleNames(companyUserId: number, departmentId: number | null): Promise<string[]> {
+  const [rows] = await db.execute<(RowDataPacket & { companyId: number; active: number })[]>(
+    `SELECT company_id AS companyId, (membership_status = 'active') AS active
+       FROM company_users WHERE id = ? LIMIT 1`, [companyUserId]);
+  const membership = rows[0];
+  if (!membership || !Boolean(membership.active)) return [];
+  const base = await findActiveModuleNamesByDepartmentId(departmentId);
+  const enabled = new Set(await findEnabledCompanyModuleNames(Number(membership.companyId)));
+  return base.filter((name) => enabled.has(name));
+}
+
+export async function findCompanyModuleNames(companyUserId: number, departmentId: number | null): Promise<string[]> {
+  const base = await findCompanyBaseModuleNames(companyUserId, departmentId);
+  const [rows] = await db.execute<(RowDataPacket & { name: string; effect: 'grant' | 'deny' })[]>(
+    `SELECT pm.name, o.effect FROM company_user_module_overrides o
+       JOIN permission_modules pm ON pm.id = o.module_id
+      WHERE o.company_user_id = ? AND pm.is_active = 1 AND pm.deleted_at IS NULL`, [companyUserId]);
+  const denied = new Set(rows.filter((row) => row.effect === 'deny').map((row) => row.name));
+  const granted = new Set(rows.filter((row) => row.effect === 'grant').map((row) => row.name));
+  const [membershipRows] = await db.execute<(RowDataPacket & { companyId: number })[]>(
+    `SELECT company_id AS companyId FROM company_users WHERE id = ? LIMIT 1`, [companyUserId]);
+  const enabled = new Set(await findEnabledCompanyModuleNames(Number(membershipRows[0]?.companyId)));
+  // Use effective permissions, including grants inherited from a company role
+  // and individual overrides. Employee write permissions imply access to the
+  // employee screen; callers should not need to grant the same module twice.
+  const effectivePermissions = await findCompanyPermissions(companyUserId);
+  const effective = [...base.filter((name) => !denied.has(name) && enabled.has(name)),
+    ...Array.from(granted).filter((name) => !base.includes(name) && !denied.has(name) && enabled.has(name))];
+  // Employee write access necessarily includes access to the employee screen.
+  // An explicit per-user module deny and company-level module disable still win.
+  if (effectivePermissions.some((permission) =>
+    ['เพิ่มข้อมูลพนักงาน', 'แก้ไขข้อมูลพนักงาน'].includes(permission.name))
+    && !denied.has('documents_employees') && enabled.has('documents_employees')) {
+    effective.push('documents_employees');
+  }
+  return [...new Set(effective)];
+}
+
+export async function findActiveCrossCompanyAccess(userId: number, companyId: number): Promise<{
+  modules: string[]; permissions: AuthPermissionRow[];
+}> {
+  const [moduleRows] = await db.execute<(RowDataPacket & { module: string })[]>(
+    `SELECT DISTINCT pm.name AS module FROM cross_company_assignments a
+       JOIN permission_modules pm ON pm.id = a.module_id
+       JOIN companies c ON c.id = a.target_company_id
+      WHERE a.user_id = ? AND a.target_company_id = ? AND a.status = 'active'
+        AND a.starts_at <= CURRENT_TIMESTAMP AND (a.ends_at IS NULL OR a.ends_at > CURRENT_TIMESTAMP)
+        AND pm.is_active = 1 AND pm.deleted_at IS NULL AND c.is_active = 1 AND c.deleted_at IS NULL`,
+    [userId, companyId]);
+  const [permissionRows] = await db.execute<AuthPermissionRow[]>(
+    `SELECT DISTINCT p.id, p.name, pm.name AS module,
+            pm.icon_name AS moduleIconName, pm.sort_order AS moduleSortOrder
+       FROM cross_company_assignments a
+       JOIN permissions p ON p.id = a.permission_id
+       JOIN permission_modules pm ON pm.id = a.module_id AND pm.id = p.module_id
+       JOIN companies c ON c.id = a.target_company_id
+      WHERE a.user_id = ? AND a.target_company_id = ? AND a.status = 'active'
+        AND a.starts_at <= CURRENT_TIMESTAMP AND (a.ends_at IS NULL OR a.ends_at > CURRENT_TIMESTAMP)
+        AND pm.is_active = 1 AND pm.deleted_at IS NULL
+        AND p.is_active = 1 AND p.deleted_at IS NULL AND c.is_active = 1 AND c.deleted_at IS NULL`,
+    [userId, companyId]);
+  return { modules: moduleRows.map((row) => row.module), permissions: permissionRows };
+}
+
+export async function findCompanyUserAccessOverrides(companyUserId: number) {
+  const [modules] = await db.execute<(RowDataPacket & { moduleId: number; effect: 'grant' | 'deny' })[]>(
+    `SELECT module_id AS moduleId, effect FROM company_user_module_overrides WHERE company_user_id = ?`, [companyUserId]);
+  const [permissions] = await db.execute<(RowDataPacket & { permissionId: number; effect: 'grant' | 'deny' })[]>(
+    `SELECT permission_id AS permissionId, effect FROM company_user_permission_overrides WHERE company_user_id = ?`, [companyUserId]);
+  return {
+    moduleGrants: modules.filter((row) => row.effect === 'grant').map((row) => Number(row.moduleId)),
+    moduleDenies: modules.filter((row) => row.effect === 'deny').map((row) => Number(row.moduleId)),
+    permissionGrants: permissions.filter((row) => row.effect === 'grant').map((row) => Number(row.permissionId)),
+    permissionDenies: permissions.filter((row) => row.effect === 'deny').map((row) => Number(row.permissionId)),
+  };
+}
+
+export async function setCompanyUserAccessOverrides(companyId: number, companyUserId: number, input: {
+  moduleGrants: number[]; moduleDenies: number[]; permissionGrants: number[]; permissionDenies: number[];
+}): Promise<void> {
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+    await connection.execute(`DELETE FROM company_user_module_overrides WHERE company_user_id = ? AND company_id = ?`, [companyUserId, companyId]);
+    await connection.execute(`DELETE FROM company_user_permission_overrides WHERE company_user_id = ? AND company_id = ?`, [companyUserId, companyId]);
+    for (const id of input.moduleGrants) await connection.execute(`INSERT INTO company_user_module_overrides (company_id, company_user_id, module_id, effect) VALUES (?, ?, ?, 'grant')`, [companyId, companyUserId, id]);
+    for (const id of input.moduleDenies) await connection.execute(`INSERT INTO company_user_module_overrides (company_id, company_user_id, module_id, effect) VALUES (?, ?, ?, 'deny')`, [companyId, companyUserId, id]);
+    for (const id of input.permissionGrants) await connection.execute(`INSERT INTO company_user_permission_overrides (company_id, company_user_id, permission_id, effect) VALUES (?, ?, ?, 'grant')`, [companyId, companyUserId, id]);
+    for (const id of input.permissionDenies) await connection.execute(`INSERT INTO company_user_permission_overrides (company_id, company_user_id, permission_id, effect) VALUES (?, ?, ?, 'deny')`, [companyId, companyUserId, id]);
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+}
+
+export async function findAssignedCompanies(userId: number): Promise<ActiveCompanyRow[]> {
+  const [rows] = await db.execute<ActiveCompanyRow[]>(
+    `SELECT DISTINCT c.id, c.name, c.logo_url AS logoUrl
+       FROM cross_company_assignments a JOIN companies c ON c.id = a.target_company_id
+      WHERE a.user_id = ? AND a.status = 'active' AND a.starts_at <= CURRENT_TIMESTAMP
+        AND (a.ends_at IS NULL OR a.ends_at > CURRENT_TIMESTAMP)
+        AND c.is_active = 1 AND c.deleted_at IS NULL ORDER BY c.name, c.id`, [userId]);
+  return rows;
+}
+
+export async function isCompanyModuleEnabled(companyId: number, moduleName: string): Promise<boolean> {
+  const [rows] = await db.execute<(RowDataPacket & { enabled: number | null; active: number })[]>(
+    `SELECT cm.is_enabled AS enabled, pm.is_active AS active FROM company_modules cm
+       JOIN permission_modules pm ON pm.id = cm.module_id
+      WHERE cm.company_id = ? AND pm.name = ? AND pm.deleted_at IS NULL LIMIT 1`, [companyId, moduleName]);
+  if (rows.length) return Boolean(rows[0]?.enabled) && Boolean(rows[0]?.active);
+  const [modules] = await db.execute<(RowDataPacket & { active: number })[]>(
+    `SELECT is_active AS active FROM permission_modules WHERE name = ? AND deleted_at IS NULL LIMIT 1`, [moduleName]);
+  return !modules.length || Boolean(modules[0]?.active);
+}
+
+export async function findEnabledCompanyModuleNames(companyId: number): Promise<string[]> {
+  const [rows] = await db.execute<(RowDataPacket & { name: string })[]>(
+    `SELECT pm.name FROM permission_modules pm
+       LEFT JOIN company_modules cm ON cm.module_id = pm.id AND cm.company_id = ?
+      WHERE pm.is_active = 1 AND pm.deleted_at IS NULL AND (cm.company_id IS NULL OR cm.is_enabled = 1)
+      ORDER BY pm.sort_order, pm.name`, [companyId]);
+  return rows.map((row) => row.name);
+}
+
 export interface AuthPermissionRow extends RowDataPacket {
   id: number;
   name: string;
@@ -196,6 +454,13 @@ export async function findActiveCompanyById(companyId: number): Promise<ActiveCo
     [companyId],
   );
   return rows[0] ?? null;
+}
+
+export async function findAllActiveCompanies(): Promise<ActiveCompanyRow[]> {
+  const [rows] = await db.execute<ActiveCompanyRow[]>(
+    `SELECT id, name, logo_url AS logoUrl FROM companies
+      WHERE is_active = 1 AND deleted_at IS NULL ORDER BY name, id`);
+  return rows;
 }
 
 export async function findActivePermissionsByRoleId(

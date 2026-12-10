@@ -73,15 +73,12 @@ function updateAction(changes: ReturnType<typeof collectChanges>) {
 }
 
 export const index: RequestHandler = async (req, res) => {
-  const adminCompanyId = req.user?.role.name.trim().toLowerCase() === 'admin'
-    ? req.user.company.id
-    : undefined
-  res.json({ data: await departments.findAll(adminCompanyId) })
+  res.json({ data: await departments.findAll(req.user?.company.id) })
 }
 
 export const store: RequestHandler = async (req, res) => {
   const input = validate(req.body) as Required<DepartmentInput>
-  if (req.user?.role.name.trim().toLowerCase() === 'admin' && input.companyId !== req.user.company.id) {
+  if (req.user?.isSystemAdmin && input.companyId !== req.user.company.id) {
     throw httpError(403, 'Select the company from the top bar before managing its departments')
   }
   if (await departments.findDuplicate(input.companyId, input.name)) throw httpError(409, 'Department name already exists in this company')
@@ -100,7 +97,7 @@ export const store: RequestHandler = async (req, res) => {
 
 export const patch: RequestHandler = async (req, res) => {
   const departmentId = id(req.params.id)
-  const isAdmin = req.user?.role.name.trim().toLowerCase() === 'admin'
+  const isAdmin = Boolean(req.user?.isSystemAdmin)
   const current = await departments.findById(departmentId, isAdmin ? req.user?.company.id : undefined)
   if (!current) throw httpError(404, 'Department not found')
   const input = validate(req.body, true)
@@ -133,7 +130,7 @@ export const setModulesForDepartments: RequestHandler = async (req, res) => {
   const departmentIds = readPositiveIds(input.departmentIds, 'departmentIds')
   const moduleIds = readPositiveIds(input.moduleIds, 'moduleIds')
   if (typeof input.enabled !== 'boolean') throw httpError(400, 'enabled must be a boolean')
-  if (req.user?.role.name.trim().toLowerCase() === 'admin' && companyId !== req.user.company.id) {
+  if (req.user?.isSystemAdmin && companyId !== req.user.company.id) {
     throw httpError(403, 'Select the company from the top bar before managing its departments')
   }
 
@@ -159,7 +156,7 @@ export const setModulesForDepartments: RequestHandler = async (req, res) => {
 
 export const destroy: RequestHandler = async (req, res) => {
   const departmentId = id(req.params.id)
-  const isAdmin = req.user?.role.name.trim().toLowerCase() === 'admin'
+  const isAdmin = Boolean(req.user?.isSystemAdmin)
   const current = await departments.findById(departmentId, isAdmin ? req.user?.company.id : undefined)
   if (!current || !(await departments.softDelete(departmentId))) throw httpError(404, 'Department not found')
   await logActivity({

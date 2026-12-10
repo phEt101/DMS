@@ -1,4 +1,4 @@
-import { apiUrl, request } from '../../../../services/api'
+import { apiUrlWithManagementCompany, request } from '../../../../services/api'
 
 export const OPEN_TAX_CERTIFICATES_KEY = 'dms-open-tax-certificates'
 
@@ -61,14 +61,14 @@ export type ManagedTaxCertificateRow = Omit<TaxCertificate, 'id'> & {
 }
 
 export const payslipFileUrl = (id: number, download = false) =>
-  apiUrl(`/payslips/${id}/file${download ? '?download=1' : ''}`)
+  apiUrlWithManagementCompany(`/payslips/${id}/file${download ? '?download=1' : ''}`)
 
-export const payslipPreviewUrl = (id: number) => apiUrl(`/payslips/${id}/file?preview=1`)
+export const payslipPreviewUrl = (id: number) => apiUrlWithManagementCompany(`/payslips/${id}/file?preview=1`)
 
 export const taxCertificateFileUrl = (id: number, download = false) =>
-  apiUrl(`/payslips/tax-certificates/${id}/file${download ? '?download=1' : ''}`)
+  apiUrlWithManagementCompany(`/payslips/tax-certificates/${id}/file${download ? '?download=1' : ''}`)
 
-export const taxCertificatePreviewUrl = (id: number) => apiUrl(`/payslips/tax-certificates/${id}/file?preview=1`)
+export const taxCertificatePreviewUrl = (id: number) => apiUrlWithManagementCompany(`/payslips/tax-certificates/${id}/file?preview=1`)
 
 export async function listMyPayslips(): Promise<MyPayslip[]> {
   return ((await request('/payslips/me')) as { data: MyPayslip[] }).data

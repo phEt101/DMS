@@ -190,7 +190,8 @@ export default function Topbar({
   const profileMenuRef = useRef<HTMLDivElement>(null);
   const notificationsRef = useRef<HTMLDivElement>(null);
   const isThai = language === "th";
-  const isAdmin = user.role.name.trim().toLowerCase() === "admin";
+  const isAdmin = Boolean(user.isSystemAdmin);
+  const availableCompaniesSignature = JSON.stringify(user.availableCompanies ?? []);
   const topbarTranslations = translations.topbar;
   useErrorToast(companyError);
   const initials = user.name
@@ -223,12 +224,7 @@ export default function Topbar({
 
   useEffect(() => {
     if (!isAdmin) {
-      try {
-        setManagementCompanyId(null);
-      } catch (error) {
-        setCompanyError(error instanceof Error ? error.message : topbarTranslations.companySwitchError);
-      }
-      setCompanies([]);
+      setCompanies((user.availableCompanies ?? []).map((company) => ({ ...company, isActive: true })));
       return;
     }
 
@@ -251,7 +247,7 @@ export default function Topbar({
     return () => {
       active = false;
     };
-  }, [isAdmin, topbarTranslations.companyLoadError, topbarTranslations.companyUnavailable, topbarTranslations.companySwitchError]);
+  }, [isAdmin, availableCompaniesSignature, topbarTranslations.companyLoadError, topbarTranslations.companyUnavailable, topbarTranslations.companySwitchError]);
 
   useEffect(() => {
     try { localStorage.setItem(TOPBAR_NOTIFICATION_KEY, JSON.stringify(mockNotifications)); } catch { /* mock storage is optional */ }
@@ -471,7 +467,7 @@ export default function Topbar({
         </span>
       </div>
       <div className="topbar-actions">
-        {isAdmin && companies.length > 0 && <div className="company-picker" ref={companyPickerRef}>
+        {companies.length > 1 && <div className="company-picker" ref={companyPickerRef}>
           <button
             type="button"
             className={`company-picker-button ${companyPickerOpen ? "is-open" : ""}`}

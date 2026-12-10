@@ -4,6 +4,7 @@ import { httpError } from "../../../../middleware/errors.js";
 import type { RequestHandler } from "express";
 import type { UserWriteInput } from "../repositories/users.repository.js";
 import { logActivity } from "../../activity/repositories/activity.repository.js";
+import * as membershipRepository from "../repositories/memberships.repository.js";
 
 interface UserPayload extends UserWriteInput {
   password?: string;
@@ -104,6 +105,7 @@ function validate(input: unknown, { partial = false }: { partial?: boolean } = {
   if (!partial || Object.hasOwn(body, "role")) {
     const role = typeof body.role === "string" ? body.role.trim() : "";
     if (!role || role.length > 100) throw httpError(400, "Invalid role");
+    if (role.toLowerCase() === 'admin') throw httpError(400, 'Manage System Admin access separately');
     output.role = role;
   }
   if (!partial || Object.hasOwn(body, "isActive")) {
@@ -160,12 +162,10 @@ export const index: RequestHandler = async (req, res) => {
     if (!Number.isSafeInteger(parsed) || parsed < 1) throw httpError(400, "Invalid filter id");
     return parsed;
   };
-  const isAdmin = req.user?.role.name.trim().toLowerCase() === "admin";
-  const result = await users.findAll({
+  const result = await users.findAllForCompany(Number(req.user?.company.id), {
     search: typeof req.query.search === "string" ? req.query.search.trim() : "",
     status,
     role: typeof req.query.role === "string" && req.query.role !== "all" ? req.query.role.trim() : "",
-    companyId: isAdmin ? req.user?.company.id : optionalId(req.query.companyId),
     departmentId: optionalId(req.query.departmentId),
     limit,
     offset: (page - 1) * limit,
@@ -181,18 +181,111 @@ export const index: RequestHandler = async (req, res) => {
   });
 }
 
-export const show: RequestHandler = async (req, res) => {
-  const data = await users.findById(routeParam(req.params.id));
-  if (!data) throw httpError(404, "User not found");
-  if (req.user?.role.name.trim().toLowerCase() === "admin" && data.companyId !== req.user.company.id) {
-    throw httpError(404, "User not found");
+export const employeeRoles: RequestHandler = async (req, res) => {
+  res.json({ data: await users.findActiveRolesForCompany(Number(req.user?.company.id)) })
+}
+
+export const memberships: RequestHandler = async (req, res) => {
+  const userId = routeParam(req.params.id);
+  const rows = await membershipRepository.findForUser(userId);
+  const visible = req.user?.isSystemAdmin
+    ? rows
+    : rows.filter((row) => Number(row.companyId) === Number(req.user?.company.id));
+  res.json({ data: visible });
+};
+
+export const availableUsers: RequestHandler = async (req, res) => {
+  const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+  if (search.length < 2) throw httpError(400, 'Enter at least two characters to search');
+  const data = await users.findAvailableForCompany(Number(req.user?.company.id), search);
+  res.json({ data });
+};
+
+export const systemAdminDirectory: RequestHandler = async (req, res) => {
+  const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+  const data = await users.findSystemAdminDirectory(search);
+  res.json({ data });
+};
+
+export const updateSystemAdmin: RequestHandler = async (req, res) => {
+  const id = routeParam(req.params.id);
+  if (typeof req.body?.isSystemAdmin !== 'boolean') throw httpError(400, 'isSystemAdmin must be a boolean');
+  await users.setSystemAdmin(id, req.body.isSystemAdmin);
+  await logActivity({
+    userId: req.user?.id, actorCompanyId: req.user?.company.id, targetCompanyId: req.user?.company.id,
+    module: 'users', action: req.body.isSystemAdmin ? 'system_admin_granted' : 'system_admin_revoked',
+    entityType: 'user', entityId: id, ipAddress: req.ip,
+  });
+  res.json({ data: { id: Number(id), isSystemAdmin: req.body.isSystemAdmin } });
+};
+
+export const addMembership: RequestHandler = async (req, res) => {
+  const userId = routeParam(req.params.id);
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const role = typeof body.role === 'string' ? body.role.trim() : '';
+  if (!role) throw httpError(400, 'A company role is required');
+  const departmentId = body.departmentId == null || body.departmentId === '' ? null : Number(body.departmentId);
+  if (departmentId !== null && (!Number.isSafeInteger(departmentId) || departmentId < 1)) throw httpError(400, 'Invalid department');
+  const employeeCode = optionalText(body, 'employeeCode', 50);
+  const employmentStartDate = optionalDate(body, 'employmentStartDate');
+  const membershipId = await membershipRepository.add(userId, {
+    companyId: Number(req.user?.company.id), role, departmentId,
+    employeeCode: employeeCode ?? null,
+    employmentStartDate: employmentStartDate ?? null,
+  });
+  await logActivity({
+    userId: req.user?.id, actorCompanyId: req.user?.company.id, targetCompanyId: req.user?.company.id,
+    module: 'users', action: 'membership_added', entityType: 'company_membership', entityId: membershipId,
+    details: { userId: Number(userId), role, departmentId }, ipAddress: req.ip,
+  });
+  res.status(201).json({ data: { id: membershipId } });
+};
+
+export const patchMembership: RequestHandler = async (req, res) => {
+  const userId = routeParam(req.params.id);
+  const membershipId = Number(req.params.membershipId);
+  if (!Number.isSafeInteger(membershipId) || membershipId < 1) throw httpError(400, 'Invalid membership id');
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const input: Parameters<typeof membershipRepository.patch>[2] = {};
+  if (Object.hasOwn(body, 'role')) {
+    if (typeof body.role !== 'string' || !body.role.trim()) throw httpError(400, 'Invalid role');
+    input.role = body.role.trim();
   }
+  if (Object.hasOwn(body, 'departmentId')) {
+    const id = body.departmentId == null || body.departmentId === '' ? null : Number(body.departmentId);
+    if (id !== null && (!Number.isSafeInteger(id) || id < 1)) throw httpError(400, 'Invalid department');
+    input.departmentId = id;
+  }
+  for (const field of ['employeeCode'] as const) {
+    const value = optionalText(body, field, 50);
+    if (value !== undefined) input[field] = value;
+  }
+  for (const field of ['employmentStartDate', 'employmentEndDate'] as const) {
+    const value = optionalDate(body, field);
+    if (value !== undefined) input[field] = value;
+  }
+  if (Object.hasOwn(body, 'status')) {
+    if (!['active', 'suspended', 'ended'].includes(String(body.status))) throw httpError(400, 'Invalid membership status');
+    input.status = body.status as 'active' | 'suspended' | 'ended';
+  }
+  await membershipRepository.patch(userId, membershipId, input, Number(req.user?.company.id));
+  await logActivity({
+    userId: req.user?.id, actorCompanyId: req.user?.company.id, targetCompanyId: req.user?.company.id,
+    module: 'users', action: 'membership_updated', entityType: 'company_membership', entityId: membershipId,
+    details: { userId: Number(userId), changes: Object.keys(input) }, ipAddress: req.ip,
+  });
+  res.json({ data: { id: membershipId, updated: true } });
+};
+
+export const show: RequestHandler = async (req, res) => {
+  const data = await users.findByIdForCompany(routeParam(req.params.id), Number(req.user?.company.id));
+  if (!data) throw httpError(404, "User not found");
   res.json({ data });
 }
 
 export const store: RequestHandler = async (req, res) => {
   const input = validate(req.body);
-  if (req.user?.role.name.trim().toLowerCase() === "admin" && input.companyId !== req.user.company.id) {
+  if (input.companyId !== Number(req.user?.company.id)) {
     throw httpError(403, "Select the company from the top bar before managing its users");
   }
   if (`${input.firstName} ${input.lastName}`.trim().length > 150) throw httpError(400, "Full name is too long");
@@ -213,6 +306,8 @@ export const store: RequestHandler = async (req, res) => {
   });
   await logActivity({
     userId: req.user?.id,
+    actorCompanyId: req.user?.company.id,
+    targetCompanyId: req.user?.company.id,
     module: "users",
     action: "created",
     entityType: "user",
@@ -225,20 +320,18 @@ export const store: RequestHandler = async (req, res) => {
 
 export const patch: RequestHandler = async (req, res) => {
   const id = routeParam(req.params.id);
-  const current = await users.findById(id);
+  const current = await users.findByIdForCompany(id, Number(req.user?.company.id));
   if (!current) throw httpError(404, "User not found");
-  const isAdmin = req.user?.role.name.trim().toLowerCase() === "admin";
-  if (isAdmin && current.companyId !== req.user?.company.id) throw httpError(404, "User not found");
   const input = validate(req.body, { partial: true });
-  if (isAdmin && input.companyId !== undefined && input.companyId !== req.user?.company.id) {
-    throw httpError(403, "Select the company from the top bar before managing its users");
+  if (input.companyId !== undefined && input.companyId !== current.companyId) {
+    throw httpError(400, "Use company membership management to add a user to another company");
   }
   if (input.firstName !== undefined || input.lastName !== undefined) {
     input.name = `${input.firstName ?? current.firstName} ${input.lastName ?? current.lastName}`.trim();
     if (input.name.length > 150) throw httpError(400, "Full name is too long");
   }
   if (
-    req.user?.role.name.trim().toLowerCase() !== "admin" &&
+    !req.user?.isSystemAdmin &&
     current.role.trim().toLowerCase() === "admin" &&
     input.email !== undefined &&
     input.email !== normalizeEmail(current.email)
@@ -251,11 +344,13 @@ export const patch: RequestHandler = async (req, res) => {
     input.passwordHash = await bcrypt.hash(input.password, 12);
     delete input.password;
   }
-  const data = await users.update(id, input);
+  const data = await users.updateForCompany(id, Number(req.user?.company.id), input, Boolean(req.user?.isSystemAdmin));
   if (changes.length > 0) {
     const statusChange = changes.length === 1 && changes[0]?.field === "isActive";
     await logActivity({
       userId: req.user?.id,
+      actorCompanyId: req.user?.company.id,
+      targetCompanyId: req.user?.company.id,
       module: "users",
       action: statusChange
         ? Boolean(changes[0]?.to) ? "activated" : "deactivated"
@@ -275,18 +370,15 @@ export const patch: RequestHandler = async (req, res) => {
 
 export const destroy: RequestHandler = async (req, res) => {
   const id = routeParam(req.params.id);
-  const current = await users.findById(id);
-  if (req.user?.role.name.trim().toLowerCase() === "admin" && current?.companyId !== req.user.company.id) {
-    throw httpError(404, "User not found");
-  }
-  if (!current || !(await users.softDelete(id)))
-    throw httpError(404, "User not found");
+  const current = await users.findByIdForCompany(id, Number(req.user?.company.id));
+  if (!current) throw httpError(404, "User not found");
+  const membershipId = await membershipRepository.endForCompany(id, Number(req.user?.company.id));
   await logActivity({
-    userId: req.user?.id,
+    userId: req.user?.id, actorCompanyId: req.user?.company.id, targetCompanyId: req.user?.company.id,
     module: "users",
-    action: "deleted",
-    entityType: "user",
-    entityId: id,
+    action: "membership_ended",
+    entityType: "company_membership",
+    entityId: membershipId,
     details: { name: current.name, email: current.email },
     ipAddress: req.ip,
   });

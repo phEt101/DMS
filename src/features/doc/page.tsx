@@ -295,7 +295,7 @@ export default function DocumentPage({ translations, view = 'all', language = 't
   const canManageFlow = hasDocumentPermission('กำหนดขั้นตอนการยื่นเอกสาร')
   const canManageNotifications = hasDocumentPermission('จัดการการแจ้งเตือน')
   const canManageTaxCertificates = Boolean(user && (
-    user.role.name.trim().toLowerCase() === 'admin'
+    user.isSystemAdmin
     || (String(user.department ?? '').trim().toLowerCase() === 'hr div.' && hasPermission(user, 'จัดการสลิปเงินเดือน'))
   ))
   const canExportLedger = hasDocumentPermission('ส่งออกสมุดบันทึกการลา')
@@ -609,14 +609,16 @@ export default function DocumentPage({ translations, view = 'all', language = 't
   // นโยบาย + ลายเซ็นที่จดจำไว้ + รายชื่อพนักงาน (ledger)
   useEffect(() => {
     if (!USE_DB) return
-    getPolicy().then((p) => {
-      const next: MockPolicy = { ...INITIAL_POLICY, ...p, expiry: p.expiryDate }
-      setPolicy(next); setPolicyDraft(next); setLedgerPolicyYear(p.year)
-    }).catch((error) => showToast(errorText(error), 'error'))
-    listPolicyYears().then(setLedgerPolicyYears).catch((error) => showToast(errorText(error), 'error'))
-    getMySignature().then((r) => setSavedSignature(r.signature)).catch((error) => showToast(errorText(error), 'error'))
-    listPeople().then((rows) => setDbPeople(rows)).catch((error) => showToast(errorText(error), 'error'))
-  }, [errorText, showToast])
+    if (['all', 'pending', 'ledger', 'employees', 'policy'].includes(view)) {
+      getPolicy().then((p) => {
+        const next: MockPolicy = { ...INITIAL_POLICY, ...p, expiry: p.expiryDate }
+        setPolicy(next); setPolicyDraft(next); setLedgerPolicyYear(p.year)
+      }).catch((error) => showToast(errorText(error), 'error'))
+    }
+    if (view === 'ledger') listPolicyYears().then(setLedgerPolicyYears).catch((error) => showToast(errorText(error), 'error'))
+    if (view === 'all' || view === 'pending') getMySignature().then((r) => setSavedSignature(r.signature)).catch((error) => showToast(errorText(error), 'error'))
+    if (view === 'ledger' || view === 'employees') listPeople().then((rows) => setDbPeople(rows)).catch((error) => showToast(errorText(error), 'error'))
+  }, [view, errorText, showToast])
 
   // รายละเอียดเอกสาร (ลายเซ็น, formData, canApprove/canCancel จาก server)
   useEffect(() => {

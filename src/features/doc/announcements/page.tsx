@@ -43,7 +43,7 @@ export default function AnnouncementsPage({ translations, language }: Props) {
   const copy = translations.features.announcements
   const { user } = useAuth()
   const { showToast } = useToast()
-  const isAdmin = user?.role.name.trim().toLowerCase() === 'admin'
+  const isAdmin = Boolean(user?.isSystemAdmin)
   const canManage = Boolean(isAdmin || (user && hasPermission(user, 'จัดการประกาศ')))
   const locale = language === 'th' ? 'th-TH' : 'en-US'
   const [items, setItems] = useState<Announcement[]>([])

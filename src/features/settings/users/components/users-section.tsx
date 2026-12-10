@@ -4,12 +4,17 @@ import {
   createUser,
   deleteUser,
   deleteUserAvatar,
+  findAvailableUsers,
+  addUserMembership,
+  listSystemAdminDirectory,
+  setSystemAdmin,
   listUsers,
   updateUser,
   uploadUserAvatar,
   type User,
   type UserInput,
   type UserRole,
+  type SystemAdminDirectoryUser,
 } from "../services/users.service";
 import {
   listDepartments,
@@ -52,7 +57,7 @@ export function UsersSection({ translations }: { translations: Translations }) {
   const settingsTranslations = translations.features.settingsUser;
   const confirm = useConfirmDialog();
   const { user: authenticatedUser, refreshUser } = useAuth();
-  const isAdmin = authenticatedUser?.role.name.trim().toLowerCase() === "admin";
+  const isAdmin = Boolean(authenticatedUser?.isSystemAdmin);
   const canCreate = Boolean(authenticatedUser && hasPermission(authenticatedUser, "สร้างผู้ใช้งาน"));
   const canEdit = Boolean(authenticatedUser && hasPermission(authenticatedUser, "แก้ไขผู้ใช้งาน"));
   const canDelete = Boolean(authenticatedUser && hasPermission(authenticatedUser, "ลบผู้ใช้งาน"));
@@ -79,6 +84,17 @@ export function UsersSection({ translations }: { translations: Translations }) {
   const [formOpen, setFormOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [membershipAddOpen, setMembershipAddOpen] = useState(false);
+  const [directorySearch, setDirectorySearch] = useState('');
+  const [directoryResults, setDirectoryResults] = useState<Array<{ id: number; name: string; email: string }>>([]);
+  const [selectedDirectoryUser, setSelectedDirectoryUser] = useState<{ id: number; name: string; email: string } | null>(null);
+  const [membershipRole, setMembershipRole] = useState('');
+  const [membershipDepartmentId, setMembershipDepartmentId] = useState('');
+  const [membershipSaving, setMembershipSaving] = useState(false);
+  const [systemAdminModalOpen, setSystemAdminModalOpen] = useState(false);
+  const [systemAdminSearch, setSystemAdminSearch] = useState('');
+  const [systemAdminUsers, setSystemAdminUsers] = useState<SystemAdminDirectoryUser[]>([]);
+  const [systemAdminSavingId, setSystemAdminSavingId] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -123,7 +139,7 @@ export function UsersSection({ translations }: { translations: Translations }) {
 
   function openCreate() {
     setEditing(null);
-    const defaultRole = roles.find((role) => Boolean(role.isActive))?.name ?? "";
+    const defaultRole = roles.find((role) => Boolean(role.isActive) && role.name.trim().toLowerCase() !== 'admin')?.name ?? "";
     setForm({
       ...emptyForm(),
       role: defaultRole,
@@ -133,6 +149,67 @@ export function UsersSection({ translations }: { translations: Translations }) {
     });
     setError("");
     setFormOpen(true);
+  }
+
+  async function searchAvailableUsers() {
+    const query = directorySearch.trim();
+    if (query.length < 2) return;
+    try {
+      const result = await findAvailableUsers(query);
+      setDirectoryResults(result.data);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : settingsTranslations.loadError);
+    }
+  }
+
+  async function addExistingMembership() {
+    if (!selectedDirectoryUser || !membershipRole) return;
+    setMembershipSaving(true);
+    setError('');
+    try {
+      await addUserMembership(selectedDirectoryUser.id, {
+        role: membershipRole,
+        departmentId: membershipDepartmentId ? Number(membershipDepartmentId) : null,
+      });
+      setMembershipAddOpen(false);
+      setSelectedDirectoryUser(null);
+      setDirectorySearch('');
+      setDirectoryResults([]);
+      await load();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : settingsTranslations.loadError);
+    } finally {
+      setMembershipSaving(false);
+    }
+  }
+
+  async function loadSystemAdminDirectory(search = '') {
+    try {
+      const result = await listSystemAdminDirectory(search);
+      setSystemAdminUsers(result.data);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : settingsTranslations.loadError);
+    }
+  }
+
+  async function toggleSystemAdmin(candidate: SystemAdminDirectoryUser) {
+    const nextValue = !candidate.isSystemAdmin;
+    if (!nextValue && !await confirm({
+      title: `${settingsTranslations.revokeSystemAdminConfirm} “${candidate.name}” ?`,
+      confirmLabel: settingsTranslations.revokeSystemAdmin,
+      cancelLabel: translations.common.actions.cancel,
+    })) return;
+    setSystemAdminSavingId(candidate.id);
+    setError('');
+    try {
+      await setSystemAdmin(candidate.id, nextValue);
+      await loadSystemAdminDirectory(systemAdminSearch);
+      if (candidate.id === authenticatedUser?.id) await refreshUser();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : settingsTranslations.saveError);
+    } finally {
+      setSystemAdminSavingId(null);
+    }
   }
 
   function openEdit(user: User) {
@@ -216,9 +293,16 @@ export function UsersSection({ translations }: { translations: Translations }) {
           <h1>{settingsTranslations.title}</h1>
           <p>{settingsTranslations.subtitle}</p>
         </div>
-        {canCreate && <button className="primary-button" type="button" onClick={openCreate}>
-          {settingsTranslations.addUser}
-        </button>}
+        {(canCreate || isAdmin) && <div className="management-header-actions">
+          {isAdmin && <button className="secondary-button" type="button" onClick={() => {
+            setSystemAdminSearch(''); setSystemAdminModalOpen(true); void loadSystemAdminDirectory('');
+          }}>{settingsTranslations.manageSystemAdmins}</button>}
+          {isAdmin && <button className="secondary-button" type="button" onClick={() => {
+            setMembershipRole(roles.find((role) => Boolean(role.isActive) && role.name.trim().toLowerCase() !== 'admin')?.name ?? '');
+            setMembershipDepartmentId(''); setMembershipAddOpen(true);
+          }}>{settingsTranslations.addExistingUser}</button>}
+          {canCreate && <button className="primary-button" type="button" onClick={openCreate}>{settingsTranslations.addUser}</button>}
+        </div>}
       </header>
       <div className="users-toolbar users-filter-toolbar">
         <input
@@ -243,7 +327,7 @@ export function UsersSection({ translations }: { translations: Translations }) {
         </select>
         <select className="users-filter-role" aria-label={settingsTranslations.userRoleFilter} value={roleFilter} onChange={(event) => { setRoleFilter(event.target.value); setPage(1); }}>
           <option value="all">{settingsTranslations.allRoles}</option>
-          {roles.map((role) => <option key={role.id} value={role.name}>{role.name}</option>)}
+          {roles.filter((role) => role.name.trim().toLowerCase() !== 'admin').map((role) => <option key={role.id} value={role.name}>{role.name}</option>)}
         </select>
         <select className="users-filter-company" aria-label={settingsTranslations.companyFilter} value={companyFilter} disabled={isAdmin} onChange={(event) => {
           const companyId = event.target.value;
@@ -305,6 +389,70 @@ export function UsersSection({ translations }: { translations: Translations }) {
           canEditEmail={isAdmin || editing?.role.trim().toLowerCase() !== "admin"}
           isAdmin={isAdmin}
         />
+      )}
+      {membershipAddOpen && (
+        <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setMembershipAddOpen(false); }}>
+          <section className="user-form-modal" role="dialog" aria-modal="true" aria-labelledby="add-existing-user-title">
+            <header className="management-header">
+              <h2 id="add-existing-user-title">{settingsTranslations.addExistingUser}</h2>
+              <button type="button" className="secondary-button" onClick={() => setMembershipAddOpen(false)}>{translations.common.actions.cancel}</button>
+            </header>
+            <label className="dms-form-field"><span>{settingsTranslations.searchExistingUser}</span>
+              <div className="users-toolbar"><input className="users-filter-search" value={directorySearch} onChange={(event) => setDirectorySearch(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void searchAvailableUsers(); } }} />
+                <button className="secondary-button" type="button" onClick={() => void searchAvailableUsers()}>{settingsTranslations.searchPlaceholder}</button>
+              </div>
+            </label>
+            <div className="users-existing-directory">
+              {directoryResults.map((candidate) => <button key={candidate.id} type="button" className={`users-existing-result ${selectedDirectoryUser?.id === candidate.id ? 'is-selected' : ''}`} onClick={() => setSelectedDirectoryUser(candidate)}>
+                <strong>{candidate.name}</strong><span>{candidate.email}</span>
+              </button>)}
+              {directoryResults.length === 0 && directorySearch.trim().length >= 2 && <p>{settingsTranslations.noMatchingUsers}</p>}
+            </div>
+            <label className="dms-form-field"><span>{settingsTranslations.role}</span>
+              <select value={membershipRole} onChange={(event) => setMembershipRole(event.target.value)}>
+                <option value="">{settingsTranslations.allRoles}</option>
+                {roles.filter((role) => Boolean(role.isActive) && role.name.trim().toLowerCase() !== 'admin').map((role) => <option key={role.id} value={role.name}>{role.name}</option>)}
+              </select>
+            </label>
+            <label className="dms-form-field"><span>{settingsTranslations.department}</span>
+              <select value={membershipDepartmentId} onChange={(event) => setMembershipDepartmentId(event.target.value)}>
+                <option value="">{settingsTranslations.allDepartments}</option>
+                {departments.filter((department) => Boolean(department.isActive)).map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
+              </select>
+              <small className="system-admin-help">{settingsTranslations.hrMembershipHint}</small>
+            </label>
+            <footer className="users-form-actions">
+              <button type="button" className="secondary-button" onClick={() => setMembershipAddOpen(false)}>{translations.common.actions.cancel}</button>
+              <button type="button" className="primary-button" disabled={membershipSaving || !selectedDirectoryUser || !membershipRole} onClick={() => void addExistingMembership()}>{membershipSaving ? settingsTranslations.saving : settingsTranslations.addToCompany}</button>
+            </footer>
+          </section>
+        </div>
+      )}
+      {systemAdminModalOpen && (
+        <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSystemAdminModalOpen(false); }}>
+          <section className="user-form-modal" role="dialog" aria-modal="true" aria-labelledby="system-admin-title">
+            <header className="management-header">
+              <h2 id="system-admin-title">{settingsTranslations.manageSystemAdmins}</h2>
+              <button type="button" className="secondary-button" onClick={() => setSystemAdminModalOpen(false)}>{translations.common.actions.cancel}</button>
+            </header>
+            <p className="system-admin-help">{settingsTranslations.systemAdminHelp}</p>
+            <label className="dms-form-field"><span>{settingsTranslations.searchPlaceholder}</span>
+              <div className="users-toolbar">
+                <input className="users-filter-search" value={systemAdminSearch} onChange={(event) => setSystemAdminSearch(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void loadSystemAdminDirectory(systemAdminSearch); } }} />
+                <button className="secondary-button" type="button" onClick={() => void loadSystemAdminDirectory(systemAdminSearch)}>{settingsTranslations.searchPlaceholder}</button>
+              </div>
+            </label>
+            <div className="users-existing-directory">
+              {systemAdminUsers.map((candidate) => <div key={candidate.id} className="system-admin-result">
+                <div><strong>{candidate.name}</strong><span>{candidate.email}</span></div>
+                <button type="button" className={candidate.isSystemAdmin ? 'secondary-button' : 'primary-button'} disabled={systemAdminSavingId === candidate.id} onClick={() => void toggleSystemAdmin(candidate)}>
+                  {systemAdminSavingId === candidate.id ? settingsTranslations.saving : candidate.isSystemAdmin ? settingsTranslations.revokeSystemAdmin : settingsTranslations.grantSystemAdmin}
+                </button>
+              </div>)}
+              {systemAdminUsers.length === 0 && <p>{settingsTranslations.noMatchingUsers}</p>}
+            </div>
+          </section>
+        </div>
       )}
     </div>
   );

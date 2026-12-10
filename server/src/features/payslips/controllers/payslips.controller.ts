@@ -21,9 +21,8 @@ function companyIdOf(req: Request): number {
 
 // จัดการสลิปได้เฉพาะ admin และสมาชิกแผนก HR Div.
 function canManage(req: Request): boolean {
-  const role = String(req.user?.role?.name ?? '').trim().toLowerCase()
   const department = String(req.user?.department ?? '').trim().toLowerCase()
-  return role === 'admin'
+  return Boolean(req.user?.isSystemAdmin)
     || (department === 'hr div.' && req.user?.permissions.some((permission) => permission.name === 'จัดการสลิปเงินเดือน') === true)
 }
 
@@ -116,8 +115,8 @@ interface SaveInput {
 
 async function savePayslip(input: SaveInput): Promise<{ id: number; replaced: boolean }> {
   const [existing] = await db.execute<RowDataPacket[]>(
-    'SELECT id, file_path AS filePath FROM payslips WHERE user_id = ? AND period_year = ? AND period_month = ?',
-    [input.userId, input.year, input.month],
+    'SELECT id, file_path AS filePath FROM payslips WHERE company_id = ? AND user_id = ? AND period_year = ? AND period_month = ?',
+    [input.companyId, input.userId, input.year, input.month],
   )
   await db.execute(
     `INSERT INTO payslips (company_id, user_id, period_year, period_month, note, file_path, original_name, file_size, uploaded_by)
@@ -128,8 +127,8 @@ async function savePayslip(input: SaveInput): Promise<{ id: number; replaced: bo
       safeOriginalName(input.file.originalname), input.file.size, input.uploadedBy],
   )
   const [rows] = await db.execute<RowDataPacket[]>(
-    'SELECT id FROM payslips WHERE user_id = ? AND period_year = ? AND period_month = ?',
-    [input.userId, input.year, input.month],
+    'SELECT id FROM payslips WHERE company_id = ? AND user_id = ? AND period_year = ? AND period_month = ?',
+    [input.companyId, input.userId, input.year, input.month],
   )
   if (existing[0]) await removeStored(existing[0].filePath as string)
   return { id: Number(rows[0]?.id), replaced: Boolean(existing[0]) }
@@ -140,8 +139,8 @@ export const mine: RequestHandler = async (req, res) => {
   const [rows] = await db.execute<RowDataPacket[]>(
     `SELECT id, period_year AS year, period_month AS month, note, original_name AS fileName, file_size AS fileSize,
             viewed_at AS viewedAt, updated_at AS updatedAt
-       FROM payslips WHERE user_id = ? ORDER BY period_year DESC, period_month DESC`,
-    [req.user.id],
+       FROM payslips WHERE company_id = ? AND user_id = ? ORDER BY period_year DESC, period_month DESC`,
+    [companyIdOf(req), req.user.id],
   )
   res.json({ data: rows })
 }
@@ -151,8 +150,8 @@ export const myTaxCertificates: RequestHandler = async (req, res) => {
   const [rows] = await db.execute<RowDataPacket[]>(
     `SELECT id, tax_year AS taxYear, requested_at AS requestedAt, original_name AS fileName,
             request_reason AS requestReason, file_size AS fileSize, updated_at AS updatedAt
-       FROM tax_certificates WHERE user_id = ? ORDER BY tax_year DESC`,
-    [req.user.id],
+       FROM tax_certificates WHERE company_id = ? AND user_id = ? ORDER BY tax_year DESC`,
+    [companyIdOf(req), req.user.id],
   )
   res.json({ data: rows })
 }
@@ -168,8 +167,8 @@ export const requestTaxCertificate: RequestHandler = async (req, res) => {
   try {
     await connection.beginTransaction()
     const [existing] = await connection.execute<RowDataPacket[]>(
-      'SELECT id, file_path AS filePath FROM tax_certificates WHERE user_id = ? AND tax_year = ? FOR UPDATE',
-      [req.user.id, taxYear],
+      'SELECT id, file_path AS filePath FROM tax_certificates WHERE company_id = ? AND user_id = ? AND tax_year = ? FOR UPDATE',
+      [companyId, req.user.id, taxYear],
     )
     if (existing[0]?.filePath) throw httpError(409, 'ทวิ 50 ปีนี้พร้อมให้ดาวน์โหลดแล้ว')
     await connection.execute(
@@ -181,18 +180,17 @@ export const requestTaxCertificate: RequestHandler = async (req, res) => {
       [companyId, req.user.id, taxYear, reason],
     )
     const [certificates] = await connection.execute<RowDataPacket[]>(
-      'SELECT id FROM tax_certificates WHERE user_id = ? AND tax_year = ?',
-      [req.user.id, taxYear],
+      'SELECT id FROM tax_certificates WHERE company_id = ? AND user_id = ? AND tax_year = ?',
+      [companyId, req.user.id, taxYear],
     )
     const certificateId = Number(certificates[0]?.id)
     if (!Number.isSafeInteger(certificateId) || certificateId < 1) throw httpError(500, 'บันทึกคำขอทวิ 50 ไม่สำเร็จ')
     const [recipients] = await connection.execute<RowDataPacket[]>(
       `SELECT DISTINCT u.id
-         FROM users u
-         LEFT JOIN departments d ON d.id = u.department_id AND d.deleted_at IS NULL
-         LEFT JOIN roles r ON r.id = u.role_id AND r.deleted_at IS NULL
-        WHERE u.company_id = ? AND u.is_active = 1 AND u.deleted_at IS NULL AND u.id <> ?
-          AND (LOWER(d.name) = 'hr div.' OR LOWER(r.name) = 'admin')`,
+         FROM users u JOIN company_users cu ON cu.user_id = u.id AND cu.company_id = ? AND cu.membership_status = 'active'
+         LEFT JOIN departments d ON d.id = cu.department_id AND d.company_id = cu.company_id AND d.deleted_at IS NULL
+        WHERE u.is_active = 1 AND u.deleted_at IS NULL AND u.id <> ?
+          AND LOWER(d.name) = 'hr div.'`,
       [companyId, req.user.id],
     )
     const recipientIds = recipients.map((row) => Number(row.id)).filter((id) => Number.isSafeInteger(id) && id > 0)
@@ -219,12 +217,12 @@ export const manageTaxCertificates: RequestHandler = async (req, res) => {
     `SELECT u.id AS userId, u.name, u.email, d.name AS department,
             t.id, t.requested_at AS requestedAt, t.original_name AS fileName,
             t.request_reason AS requestReason, t.file_size AS fileSize, t.updated_at AS updatedAt
-       FROM users u
-       LEFT JOIN departments d ON d.id = u.department_id AND d.deleted_at IS NULL
-       LEFT JOIN tax_certificates t ON t.user_id = u.id AND t.tax_year = ?
-      WHERE u.company_id = ? AND u.is_active = 1 AND u.deleted_at IS NULL
+       FROM users u JOIN company_users cu ON cu.user_id = u.id AND cu.company_id = ? AND cu.membership_status = 'active'
+       LEFT JOIN departments d ON d.id = cu.department_id AND d.company_id = cu.company_id AND d.deleted_at IS NULL
+       LEFT JOIN tax_certificates t ON t.user_id = u.id AND t.company_id = cu.company_id AND t.tax_year = ?
+      WHERE u.is_active = 1 AND u.deleted_at IS NULL
       ORDER BY (t.requested_at IS NOT NULL AND t.file_path IS NULL) DESC, u.name ASC`,
-    [taxYear, companyIdOf(req)],
+    [companyIdOf(req), taxYear],
   )
   res.json({ data: rows.map((row) => ({ ...row, taxYear })) })
 }
@@ -269,13 +267,14 @@ export const uploadTaxCertificate: RequestHandler = async (req, res) => {
     const userId = parseId(req.params.userId)
     const companyId = companyIdOf(req)
     const [users] = await db.execute<RowDataPacket[]>(
-      'SELECT id, name FROM users WHERE id = ? AND company_id = ? AND is_active = 1 AND deleted_at IS NULL',
+      `SELECT u.id, u.name FROM users u JOIN company_users cu ON cu.user_id = u.id
+        WHERE u.id = ? AND cu.company_id = ? AND cu.membership_status = 'active' AND u.is_active = 1 AND u.deleted_at IS NULL`,
       [userId, companyId],
     )
     if (!users[0]) throw httpError(404, 'ไม่พบพนักงาน')
     const [existing] = await db.execute<RowDataPacket[]>(
-      'SELECT id, file_path AS filePath FROM tax_certificates WHERE user_id = ? AND tax_year = ?',
-      [userId, taxYear],
+      'SELECT id, file_path AS filePath FROM tax_certificates WHERE company_id = ? AND user_id = ? AND tax_year = ?',
+      [companyId, userId, taxYear],
     )
     await db.execute(
       `INSERT INTO tax_certificates (company_id, user_id, tax_year, file_path, original_name, file_size, uploaded_by)
@@ -287,8 +286,8 @@ export const uploadTaxCertificate: RequestHandler = async (req, res) => {
     savedToDatabase = true
     if (existing[0]?.filePath) await removeStored(existing[0].filePath as string)
     const [saved] = await db.execute<RowDataPacket[]>(
-      'SELECT id FROM tax_certificates WHERE user_id = ? AND tax_year = ?',
-      [userId, taxYear],
+      'SELECT id FROM tax_certificates WHERE company_id = ? AND user_id = ? AND tax_year = ?',
+      [companyId, userId, taxYear],
     )
     await logActivity({
       userId: req.user!.id,
@@ -316,7 +315,7 @@ export const taxCertificateFile: RequestHandler = async (req, res) => {
     [id],
   )
   const row = rows[0]
-  const isOwner = Number(row?.userId) === req.user.id
+  const isOwner = Number(row?.userId) === req.user.id && Number(row?.companyId) === companyIdOf(req)
   if (!row || !row.filePath || !(isOwner || (canManage(req) && Number(row.companyId) === companyIdOf(req)))) {
     throw httpError(404, 'ไม่พบหนังสือรับรองการหักภาษี ณ ที่จ่าย')
   }
@@ -352,7 +351,7 @@ export const file: RequestHandler = async (req, res) => {
     [id],
   )
   const row = rows[0]
-  const isOwner = row?.userId === req.user.id
+  const isOwner = Number(row?.userId) === req.user.id && Number(row?.companyId) === companyIdOf(req)
   if (!row || !(isOwner || (canManage(req) && row.companyId === companyIdOf(req)))) {
     throw httpError(404, 'ไม่พบสลิปเงินเดือน')
   }
@@ -390,12 +389,12 @@ export const manageList: RequestHandler = async (req, res) => {
     `SELECT u.id AS userId, u.name, u.email, u.avatar_path AS avatarPath, d.name AS department,
             p.id AS payslipId, p.original_name AS fileName, p.file_size AS fileSize, p.note,
             p.viewed_at AS viewedAt, p.updated_at AS updatedAt
-       FROM users u
-       LEFT JOIN departments d ON d.id = u.department_id AND d.deleted_at IS NULL
-       LEFT JOIN payslips p ON p.user_id = u.id AND p.period_year = ? AND p.period_month = ?
-      WHERE u.company_id = ? AND u.is_active = 1 AND u.deleted_at IS NULL
+       FROM users u JOIN company_users cu ON cu.user_id = u.id AND cu.company_id = ? AND cu.membership_status = 'active'
+       LEFT JOIN departments d ON d.id = cu.department_id AND d.company_id = cu.company_id AND d.deleted_at IS NULL
+       LEFT JOIN payslips p ON p.user_id = u.id AND p.company_id = cu.company_id AND p.period_year = ? AND p.period_month = ?
+      WHERE u.is_active = 1 AND u.deleted_at IS NULL
       ORDER BY u.name ASC`,
-    [year, month, companyIdOf(req)],
+    [companyIdOf(req), year, month],
   )
   res.json({ data: rows.map((row) => ({ ...row, avatarUrl: avatarUrlOf(row.avatarPath as string | null) })) })
 }
@@ -410,7 +409,8 @@ export const upload: RequestHandler = async (req, res) => {
     const userId = parseId(req.params.userId)
     const companyId = companyIdOf(req)
     const [users] = await db.execute<RowDataPacket[]>(
-      'SELECT id, name FROM users WHERE id = ? AND company_id = ? AND is_active = 1 AND deleted_at IS NULL',
+      `SELECT u.id, u.name FROM users u JOIN company_users cu ON cu.user_id = u.id
+        WHERE u.id = ? AND cu.company_id = ? AND cu.membership_status = 'active' AND u.is_active = 1 AND u.deleted_at IS NULL`,
       [userId, companyId],
     )
     if (!users[0]) throw httpError(404, 'ไม่พบพนักงาน')
@@ -442,7 +442,8 @@ export const bulkUpload: RequestHandler = async (req, res) => {
     const companyId = companyIdOf(req)
 
     const [users] = await db.execute<RowDataPacket[]>(
-      'SELECT id, name, email FROM users WHERE company_id = ? AND is_active = 1 AND deleted_at IS NULL',
+      `SELECT u.id, u.name, u.email FROM users u JOIN company_users cu ON cu.user_id = u.id
+        WHERE cu.company_id = ? AND cu.membership_status = 'active' AND u.is_active = 1 AND u.deleted_at IS NULL`,
       [companyId],
     )
     const byKey = new Map<string, Array<{ id: number; name: string }>>()

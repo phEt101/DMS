@@ -77,7 +77,7 @@ const moduleByPage: Record<PageKey, string> = {
 const pageOrder = Object.keys(pathByPage) as PageKey[]
 
 function canAccessPage(user: AuthUser, page: PageKey) {
-  if (page === 'settings-reset-password' && user.role.name.trim().toLocaleLowerCase() !== 'admin') return false
+  if (page === 'settings-reset-password' && !user.isSystemAdmin) return false
   return canViewDepartmentModule(user, moduleByPage[page])
 }
 

@@ -43,6 +43,10 @@ export async function create(input: Required<CompanyInput>) {
     'INSERT INTO companies (name, logo_url, is_active) VALUES (?, ?, ?)',
     [input.name, input.logoUrl, input.isActive],
   )
+  await db.execute(
+    `INSERT IGNORE INTO company_modules (company_id, module_id, is_enabled)
+     SELECT ?, id, 1 FROM permission_modules WHERE is_active = 1 AND deleted_at IS NULL`, [result.insertId],
+  )
   return findById(String(result.insertId))
 }
 

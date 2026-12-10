@@ -232,7 +232,7 @@ export default function Sidebar({
 
   const moduleItems: Array<{ key: SidebarItem; label: string; icon?: IconType; moduleName: string }> = [];
   if (user && canViewModule(user, "dashboard")) moduleItems.push({ key: "dashboard", label: sidebarTranslations.items.dashboard, icon: FaTableCellsLarge, moduleName: "dashboard" });
-  if (user && canViewModule(user, "projects")) moduleItems.push({ key: "projects", label: sidebarTranslations.items.projects, icon: FaFileLines, moduleName: "projects" });
+  if (user && (user.isSystemAdmin || canViewModule(user, "projects"))) moduleItems.push({ key: "projects", label: sidebarTranslations.items.projects, icon: FaFileLines, moduleName: "projects" });
   if (user && canViewModule(user, "documents")) moduleItems.push({ key: "documents", label: sidebarTranslations.items.documents, icon: FaFolderOpen, moduleName: "documents" });
   const settingsModules: Array<[string, SidebarItem, IconType]> = [
     ["users", "settings-user", FaUser], ["roles", "settings-roles", FaShieldHalved],
@@ -259,7 +259,7 @@ export default function Sidebar({
     .map(({ item }) => item);
   const isHrDepartment = user?.department?.trim().toLowerCase() === "hr div.";
   function isAdminUser(user: NonNullable<Parameters<typeof canViewModule>[0]>): boolean {
-    return user.role.name.trim().toLowerCase() === "admin";
+    return Boolean(user.isSystemAdmin);
   }
   const canViewUsers = Boolean(
     user &&
@@ -271,7 +271,7 @@ export default function Sidebar({
     isAdminUser(user)
   );
   const canViewActivity = Boolean(user && canViewModule(user, "activity_logs"));
-  const canManageResetPassword = user?.role.name.trim().toLocaleLowerCase() === "admin";
+  const canManageResetPassword = Boolean(user?.isSystemAdmin);
   const hasSettingsItems = canViewUsers || canViewUserAccess || accessItems.length > 0 || canViewActivity;
   const hasActiveSettingsItem = activeItem.startsWith("settings-");
   const hasActiveAccessItem = accessItems.some((item) => item.key === activeItem);
@@ -333,13 +333,13 @@ export default function Sidebar({
               return (
                 <div className="nav-group" key={item.key}>
                   {(() => {
-                    const admin = user?.role.name.trim().toLowerCase() === "admin";
+                    const admin = Boolean(user?.isSystemAdmin);
                     const projectItems: Array<{ key: PageKey; label: string; moduleName: string; visible: boolean }> = [
                       {
                         key: "projects",
                         label: "PM",
                         moduleName: "projects",
-                        visible: Boolean(user && canViewModule(user, "projects") && (admin || user.departmentModules.includes("projects"))),
+                        visible: Boolean(user && (admin || (canViewModule(user, "projects") && user.departmentModules.includes("projects")))),
                       },
                       {
                         key: "projects-cm",
@@ -377,16 +377,21 @@ export default function Sidebar({
                   {projectsOpen && (!collapsed || collapsedFlyout === "projects") && (
                     <div className="subnav" style={flyoutStyle}>
                       <strong className="subnav-title">{item.label}</strong>
-                      {visibleProjectItems.map(({ key, label, moduleName }) => <button
-                        key={key}
-                        className={`nav-item nav-button ${activeItem === key ? 'is-active' : ''} ${isModuleDisabled(configuredModuleIcons, moduleName) ? 'is-module-disabled' : ''}`}
-                        onClick={() => onNavigate?.(key)}
-                        title={isModuleDisabled(configuredModuleIcons, moduleName) ? sidebarTranslations.moduleDisabledHint : undefined}
-                      >
-                        <SidebarModuleIcon moduleName={moduleName} configuredIcons={configuredModuleIcons} />
-                        <span>{label}</span>
-                        {isModuleDisabled(configuredModuleIcons, moduleName) && <em className="module-disabled-tag">{sidebarTranslations.disabledShort}</em>}
-                      </button>)}
+                      {visibleProjectItems.map(({ key, label, moduleName }) => {
+                        const companyDisabled = Boolean(user?.isSystemAdmin && user.enabledCompanyModules && !user.enabledCompanyModules.includes(moduleName));
+                        const disabled = isModuleDisabled(configuredModuleIcons, moduleName) || companyDisabled;
+                        return <button
+                          key={key}
+                          className={`nav-item nav-button ${activeItem === key ? 'is-active' : ''} ${disabled ? 'is-module-disabled' : ''}`}
+                          onClick={() => { if (!disabled) onNavigate?.(key); }}
+                          title={disabled ? sidebarTranslations.moduleDisabledHint : undefined}
+                          aria-disabled={disabled}
+                        >
+                          <SidebarModuleIcon moduleName={moduleName} configuredIcons={configuredModuleIcons} />
+                          <span>{label}</span>
+                          {disabled && <em className="module-disabled-tag">{sidebarTranslations.disabledShort}</em>}
+                        </button>;
+                      })}
                     </div>
                   )}
                     </>;
@@ -423,7 +428,7 @@ if (item.key === "documents") {
   };
   const visibleDocumentItems = documentItems
     .filter((documentItem) => user && (
-      user.role.name.trim().toLowerCase() === "admin" || user.departmentModules.includes(documentModuleByPage[documentItem.key] ?? "")
+      user.isSystemAdmin || user.departmentModules.includes(documentModuleByPage[documentItem.key] ?? "")
     ))
     .map((documentItem, index) => ({ documentItem, index }))
     .sort((left, right) => (

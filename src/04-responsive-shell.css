@@ -358,6 +358,7 @@
     align-items: end;
   }
   .user-modal,
+  .user-form-modal,
   .role-modal {
     width: 100%;
     max-height: calc(100dvh - 20px);

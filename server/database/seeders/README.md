@@ -10,6 +10,11 @@ department, and role-permission mappings. The admin seeder contains its
 initial account data and bcrypt password hash. It restores or updates an
 existing account with the same email instead of creating a duplicate.
 
+Seeder `027_multi_company_access.ts` runs after the access-control seeders. It
+copies the completed role permissions and legacy employee records into the
+company-scoped membership/access tables. Run `npm run db:seed` after applying
+the multi-company migration so these records are synchronized.
+
 Database commands:
 
 - `npm run db:migrate` applies pending migrations.

@@ -18,7 +18,7 @@ import { logSurveyChange } from '../repositories/survey-logs.repository.js'
 type SurveySnapshot = Record<string, any>
 
 function isSurveyAdmin(req: Request): boolean {
-  return String(req.user?.role?.name ?? '').trim().toLowerCase() === 'admin'
+  return Boolean(req.user?.isSystemAdmin)
 }
 
 function canAccessSurvey(req: Request, ownerId: unknown): boolean {

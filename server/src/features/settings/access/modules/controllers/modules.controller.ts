@@ -64,6 +64,23 @@ export const iconIndex: RequestHandler = async (_req, res) => {
   res.json({ data: await modules.findAllIcons() });
 };
 
+export const companyIndex: RequestHandler = async (req, res) => {
+  const companyId = Number(req.params.companyId)
+  if (!Number.isSafeInteger(companyId) || companyId < 1) throw httpError(400, 'Invalid company id')
+  if (!req.user?.isSystemAdmin) throw httpError(403, 'System administrator access required')
+  res.json({ data: await modules.findAllForCompany(companyId) })
+}
+
+export const updateCompanyModule: RequestHandler = async (req, res) => {
+  const companyId = Number(req.params.companyId), moduleId = Number(req.params.moduleId)
+  if (!Number.isSafeInteger(companyId) || companyId < 1 || !Number.isSafeInteger(moduleId) || moduleId < 1) throw httpError(400, 'Invalid company or module id')
+  if (!req.user?.isSystemAdmin) throw httpError(403, 'System administrator access required')
+  if (req.body?.isEnabled !== true && req.body?.isEnabled !== false) throw httpError(400, 'isEnabled must be a boolean')
+  const data = await modules.setCompanyModuleEnabled(companyId, moduleId, req.body.isEnabled)
+  await logActivity({ userId: req.user.id, module: 'modules', action: req.body.isEnabled ? 'company_module_enabled' : 'company_module_disabled', entityType: 'company_module', entityId: moduleId, details: { companyId, isEnabled: req.body.isEnabled }, ipAddress: req.ip })
+  res.json({ data })
+}
+
 export const reorder: RequestHandler = async (req, res) => {
   const body: unknown = req.body;
   if (!body || typeof body !== "object" || Array.isArray(body)) {

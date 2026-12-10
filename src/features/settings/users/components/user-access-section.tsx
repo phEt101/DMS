@@ -42,7 +42,7 @@ const text = {
 export function UserAccessSection({ translations }: { translations: Translations }) {
   const c = translations.features.settingsUser;
   const { user: me } = useAuth();
-  const isAdmin = me?.role.name.trim().toLowerCase() === "admin";
+  const isAdmin = Boolean(me?.isSystemAdmin);
 
   const [users, setUsers] = useState<User[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
@@ -135,6 +135,13 @@ export function UserAccessSection({ translations }: { translations: Translations
     setSavedAt(null);
     setAccess((current) => current ? {
       ...current,
+      modules: effect === "grant" && current.permissions.some((permission) =>
+        permission.id === id && ["เพิ่มข้อมูลพนักงาน", "แก้ไขข้อมูลพนักงาน"].includes(permission.name),
+      )
+        ? current.modules.map((module) => module.name === "documents_employees" && module.companyEnabled && module.isActive && !module.denied
+          ? { ...module, granted: true, denied: false }
+          : module)
+        : current.modules,
       permissions: current.permissions.map((permission) => permission.id === id ? {
         ...permission,
         granted: effect === "grant",
@@ -206,8 +213,14 @@ export function UserAccessSection({ translations }: { translations: Translations
     setSaving(true);
     setError("");
     try {
+      const employeeModule = access.modules.find((module) => module.name === "documents_employees");
+      const employeeActionGranted = access.permissions.some((permission) =>
+        ["เพิ่มข้อมูลพนักงาน", "แก้ไขข้อมูลพนักงาน"].includes(permission.name) && permission.granted && !permission.denied,
+      );
+      const includeEmployeeModuleGrant = Boolean(employeeModule && employeeModule.isActive && employeeModule.companyEnabled
+        && !employeeModule.effective && !employeeModule.denied && employeeActionGranted);
       await updateUserAccess(access.user.id, {
-        moduleGrants: access.modules.filter((module) => module.granted).map((module) => module.id),
+        moduleGrants: access.modules.filter((module) => module.granted || (includeEmployeeModuleGrant && module.name === "documents_employees")).map((module) => module.id),
         moduleDenies: access.modules.filter((module) => module.denied).map((module) => module.id),
         permissionGrants: access.permissions.filter((permission) => permission.granted).map((permission) => permission.id),
         permissionDenies: access.permissions.filter((permission) => permission.denied).map((permission) => permission.id),
@@ -332,7 +345,9 @@ export function UserAccessSection({ translations }: { translations: Translations
                               <div>
                                 <span>{moduleLabel(module.name)}</span>
                                 <em className={`ua-result ${module.effective ? "is-yes" : "is-no"}`}>
-                                  {module.effective ? c.userAccessCanSee : c.userAccessCannotSee}
+                                  {!module.companyEnabled
+                                    ? "บริษัทปิดโมดูลนี้อยู่"
+                                    : module.effective ? c.userAccessCanSee : c.userAccessCannotSee}
                                 </em>
                               </div>
                             </div>

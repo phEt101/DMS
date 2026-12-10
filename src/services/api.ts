@@ -17,6 +17,22 @@ export function setManagementCompanyId(companyId: number | null): void {
   else window.sessionStorage.setItem(MANAGEMENT_COMPANY_KEY, String(companyId))
 }
 
+/** Headers for API calls that use fetch directly instead of request(). */
+export function managementCompanyHeaders(): Record<string, string> {
+  const companyId = getManagementCompanyId()
+  return companyId === null ? {} : { 'X-Management-Company-Id': String(companyId) }
+}
+
+/** Browser navigations (download links, previews) cannot set request headers. */
+export function apiUrlWithManagementCompany(path: string): string {
+  const url = apiUrl(path)
+  const companyId = getManagementCompanyId()
+  if (companyId === null || typeof window === 'undefined') return url
+  const contextualUrl = new URL(url, window.location.origin)
+  contextualUrl.searchParams.set('__companyContext', String(companyId))
+  return contextualUrl.toString()
+}
+
 // In dev, developers sometimes set VITE_API_URL to the dev server origin (e.g. http://127.0.0.1:5137/boswell-api/v1)
 // If that happens and the origin matches the current page (same host/port), requests end up sent to Vite itself
 // instead of the backend. Prefer using the backend port 3000 in that case while keeping production behavior.
@@ -54,8 +70,7 @@ export function translateServerErrorMessage(message: unknown, language: 'th' | '
 
 export async function request(path: string, options: RequestInit = {}) {
   const headers = new Headers(options.headers)
-  const managementCompanyId = getManagementCompanyId()
-  if (managementCompanyId !== null) headers.set('X-Management-Company-Id', String(managementCompanyId))
+  for (const [key, value] of Object.entries(managementCompanyHeaders())) headers.set(key, value)
   let body: any = options.body
 
   // If body is present and is not FormData, treat it as JSON and stringify it.

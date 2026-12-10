@@ -1,4 +1,4 @@
-import { apiUrl } from '../../../services/api'
+import { apiUrl, managementCompanyHeaders } from '../../../services/api'
 
 export type DashboardBalance = { id: string; title: string; total: number; used: number; pending: number; remaining: number }
 export type DashboardSummary = {
@@ -11,7 +11,7 @@ export class ApiError extends Error {
 }
 
 export async function getMySummary(): Promise<DashboardSummary> {
-  const response = await fetch(apiUrl('/employee-requests/summary'), { credentials: 'include' })
+  const response = await fetch(apiUrl('/employee-requests/summary'), { credentials: 'include', headers: managementCompanyHeaders() })
   const json = await response.json().catch(() => ({}))
   if (!response.ok) throw new ApiError(json.message ?? `Request failed (${response.status})`, response.status)
   return json as DashboardSummary

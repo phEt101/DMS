@@ -125,7 +125,7 @@ const has = (req: Request, name: string) => {
 }
 const need = (req: Request, name: string) => { if (!has(req, name)) throw httpError(403, 'ไม่มีสิทธิ์ดำเนินการกับเอกสาร') }
 const needDocumentModule = (req: Request) => {
-  const allowed = req.user && (req.user.role.name.trim().toLowerCase() === 'admin'
+  const allowed = req.user && (req.user.isSystemAdmin
     || req.user.departmentModules.some((module) => module === 'documents' || module.startsWith('documents_') || module === 'report'))
   if (!allowed) throw httpError(403, 'ไม่มีสิทธิ์เข้าถึงเอกสาร')
 }
@@ -252,9 +252,8 @@ export async function policyYears(req: Request, res: Response) {
 
 export async function updatePolicy(req: Request, res: Response) {
   need(req, PERM.policy)
-  const roleName = String(req.user!.role?.name ?? '').trim().toLocaleLowerCase()
   const departmentName = String(req.user!.department ?? '').trim().toLocaleLowerCase()
-  if (roleName !== 'admin' && departmentName !== 'hr div.') throw httpError(403, 'ไม่มีสิทธิ์จัดการนโยบายการลา')
+  if (!req.user!.isSystemAdmin && departmentName !== 'hr div.') throw httpError(403, 'ไม่มีสิทธิ์จัดการนโยบายการลา')
   const companyId = companyIdOf(req), b = req.body ?? {}
   const year = Number(b.year), yearStart = String(b.yearStart ?? ''), yearEnd = String(b.yearEnd ?? '')
   if (!Number.isSafeInteger(year) || year < 1900 || year > 2200) throw httpError(400, 'ปีนโยบายไม่ถูกต้อง')
@@ -388,7 +387,8 @@ export async function saveMySignature(req: Request, res: Response) {
 const myManagedDeptId = async (conn: any, req: Request): Promise<number | null> => {
   if (String(req.user!.role?.name ?? '') !== 'manager') return null
   const [rows] = await conn.query(
-    `SELECT department_id FROM users WHERE id = ? AND is_active = 1 AND deleted_at IS NULL LIMIT 1`, [req.user!.id],
+    `SELECT department_id FROM company_users WHERE user_id = ? AND company_id = ? AND membership_status = 'active' LIMIT 1`,
+    [req.user!.id, companyIdOf(req)],
   )
   return rows[0]?.department_id ? Number(rows[0].department_id) : null
 }
@@ -401,7 +401,7 @@ export async function index(req: Request, res: Response) {
   const isHr = has(req, PERM.review) && String((req.user as any)?.department ?? '').trim().toLowerCase() === 'hr div.'
   const listRoleName = String(req.user!.role?.name ?? '')
   const listIsExec = listRoleName === 'executive'
-  const isAdmin = listRoleName === 'admin'
+  const isAdmin = req.user!.isSystemAdmin
   const canViewCompanyCertificates = isAdmin || await isHrDivisionMember(me, companyId)
   const myDept = await myManagedDeptId(db as any, req)
   const status = String(req.query.status ?? 'all'), kind = String(req.query.kind ?? 'all'), awaitingMe = req.query.awaiting === 'me', mineOnly = req.query.mine === 'me'
@@ -509,17 +509,17 @@ const DETAIL_SQL: Record<Kind, string> = {
 async function isHrDivisionMember(userId: number, companyId: number): Promise<boolean> {
   const [rows] = await db.query<any[]>(
     `SELECT 1 FROM users u
-       JOIN departments d ON d.id = u.department_id
-      WHERE u.id = ? AND u.company_id = ? AND u.is_active = 1 AND u.deleted_at IS NULL
+       JOIN company_users cu ON cu.user_id = u.id AND cu.company_id = ? AND cu.membership_status = 'active'
+       JOIN departments d ON d.id = cu.department_id AND d.company_id = cu.company_id
+      WHERE u.id = ? AND u.is_active = 1 AND u.deleted_at IS NULL
         AND LOWER(TRIM(d.name)) = 'hr div.' AND d.deleted_at IS NULL LIMIT 1`,
-    [userId, companyId],
+    [companyId, userId],
   )
   return rows.length > 0
 }
 
-async function canViewMedicalCertificate(userId: number, ownerId: number, companyId: number, roleName: string, requestId?: number, canApproveRequest = false): Promise<boolean> {
-  if (roleName.trim().toLowerCase() === 'admin'
-    || userId === ownerId
+async function canViewMedicalCertificate(userId: number, ownerId: number, companyId: number, _roleName: string, requestId?: number, canApproveRequest = false, isSystemAdmin = false): Promise<boolean> {
+  if (isSystemAdmin || userId === ownerId
     || canApproveRequest
     || await isHrDivisionMember(userId, companyId)) return true
   if (requestId === undefined) return false
@@ -537,7 +537,7 @@ export async function show(req: Request, res: Response) {
   const id = idParam(req), companyId = companyIdOf(req), me = req.user!.id, isHr = has(req, PERM.review)
   const detailRoleName = String(req.user!.role?.name ?? '')
   const detailIsExec = detailRoleName === 'executive'
-  const detailIsAdmin = detailRoleName === 'admin'
+  const detailIsAdmin = req.user!.isSystemAdmin
   const myDept = await myManagedDeptId(db as any, req)
   const [rows] = await db.query<any[]>(
     `SELECT r.id, r.request_no, r.kind, r.status, r.days, r.reason, r.rejection_note, r.rejected_stage, r.submitted_at, r.decided_at,
@@ -572,17 +572,15 @@ export async function show(req: Request, res: Response) {
   const [certificateRows] = await db.query<any[]>(
     `SELECT request_id FROM employee_request_medical_certificates WHERE request_id = ? LIMIT 1`, [id],
   )
-  const otherHrIds = await findHrUserIds(db as any, companyId, row.employee_user_id)
-  const isAdminFallback = detailIsAdmin && otherHrIds.length === 0
   const hrMemberIds = await findHrUserIds(db as any, companyId)
   const isHrMember = hrMemberIds.includes(me)
   const isOwner = Number(row.employee_user_id) === me
   const canApproveRequest = has(req, PERM.review) && !isOwner && (
     (row.status === 'pending_mgr' && (row.manager_user_id === me || isDeptMgr))
-    || (row.status === 'pending_exec' && (detailIsExec || detailIsAdmin))
-    || (row.status === 'pending_hr' && ((isHrMember && !isAdminFallback) || isAdminFallback))
+    || (row.status === 'pending_exec' && detailIsExec)
+    || (row.status === 'pending_hr' && isHrMember)
   )
-  const canViewCertificate = await canViewMedicalCertificate(me, Number(row.employee_user_id), companyId, detailRoleName, id, canApproveRequest)
+  const canViewCertificate = await canViewMedicalCertificate(me, Number(row.employee_user_id), companyId, detailRoleName, id, canApproveRequest, req.user!.isSystemAdmin)
   const hasCertificateFile = certificateRows.length > 0
   const [supportingDocumentRows] = canViewCertificate
     ? await db.query<any[]>(
@@ -610,7 +608,7 @@ export async function show(req: Request, res: Response) {
        LEFT JOIN users signer ON signer.id = signature.signer_user_id
       WHERE signature.request_id = ? ORDER BY signature.signed_at, signature.id`, [id],
   )
-  const isExec = detailIsExec, isAdmin = detailIsAdmin
+  const isExec = detailIsExec
   const { manager_user_id: _manager, executive_user_id: _exec, department_id: _dep, flow_json: _flow, ...publicRow } = row as any
     res.json({
     ...camelize(publicRow), days: row.days === null ? null : Number(row.days), detail, signatures: signatures.map((sig: any) => withAvatarUrls(camelize(sig))),
@@ -633,7 +631,7 @@ export async function show(req: Request, res: Response) {
     // HR Div. หรือ admin แก้ไขวันลาได้เฉพาะใบลา (เช่น เลื่อนวันพักร้อนที่ยื่นไว้แล้ว) — ยกเว้นใบของตัวเอง
     canEditLeaveDates: row.kind === 'leave'
       && Number(row.employee_user_id) !== me
-      && (isHrMember || isAdminFallback || detailIsAdmin),
+      && (isHrMember || detailIsAdmin),
     editLogs: row.kind === 'leave' ? (await editLogsOf(id)) : [],
   })
 }
@@ -685,8 +683,7 @@ export async function updateLeaveDates(req: Request, res: Response) {
   const id = idParam(req), companyId = companyIdOf(req), me = req.user!.id
   // เฉพาะสมาชิก HR Div. หรือ admin — แก้ใบของตัวเองไม่ได้
   const hrMemberIds = await findHrUserIds(db as any, companyId)
-  const roleName = String(req.user!.role?.name ?? '').trim().toLowerCase()
-  const isAdmin = roleName === 'admin'
+  const isAdmin = req.user!.isSystemAdmin
   if (!hrMemberIds.includes(me) && !isAdmin) throw httpError(403, 'ไม่มีสิทธิ์แก้ไขวันลา')
   const from = String(req.body?.from ?? ''), to = String(req.body?.to ?? ''), note = nz(req.body?.note)
   if (!DATE_RE.test(from) || !DATE_RE.test(to) || to < from) throw httpError(400, 'ช่วงวันลาไม่ถูกต้อง')
@@ -774,35 +771,33 @@ const notify = async (conn: any, userIds: number[], requestId: number, event: st
 const findHrUserIds = async (conn: any, companyId: number, excludeUserId?: number): Promise<number[]> => {
   const [rows] = await conn.query(
     `SELECT DISTINCT u.id FROM users u
-       JOIN departments d ON d.id = u.department_id AND d.name = 'HR Div.' AND d.deleted_at IS NULL
-      WHERE u.company_id = ? AND u.is_active = 1 AND u.deleted_at IS NULL
+       JOIN company_users cu ON cu.user_id = u.id AND cu.company_id = ? AND cu.membership_status = 'active'
+       JOIN departments d ON d.id = cu.department_id AND d.company_id = cu.company_id AND d.name = 'HR Div.' AND d.deleted_at IS NULL
+      WHERE u.is_active = 1 AND u.deleted_at IS NULL
         AND u.id <> COALESCE(?, -1)`, [companyId, excludeUserId ?? null],
   )
   return (rows as any[]).map((row: any) => Number(row.id))
 }
-// ผู้ประกอบการ (role executive) — ถ้าไม่มี fallback เป็น admin
+// ผู้ประกอบการของบริษัทนี้
 const findExecUserIds = async (conn: any, companyId: number): Promise<number[]> => {
   const [rows] = await conn.query(
     `SELECT u.id FROM users u
-       JOIN roles r ON r.id = u.role_id AND r.name = 'executive' AND r.deleted_at IS NULL
-      WHERE u.company_id = ? AND u.is_active = 1 AND u.deleted_at IS NULL`, [companyId],
+       JOIN company_users cu ON cu.user_id = u.id AND cu.company_id = ? AND cu.membership_status = 'active'
+       JOIN company_user_roles cur ON cur.company_id = cu.company_id AND cur.company_user_id = cu.id
+       JOIN company_roles r ON r.id = cur.company_role_id AND r.company_id = cu.company_id AND r.name = 'executive' AND r.deleted_at IS NULL
+      WHERE u.is_active = 1 AND u.deleted_at IS NULL`, [companyId],
   )
-  const ids = (rows as any[]).map((row: any) => Number(row.id))
-  if (ids.length) return ids
-  const [fallback] = await conn.query(
-    `SELECT u.id FROM users u
-       JOIN roles r ON r.id = u.role_id AND r.name = 'admin' AND r.deleted_at IS NULL
-      WHERE u.company_id = ? AND u.is_active = 1 AND u.deleted_at IS NULL`, [companyId],
-  )
-  return (fallback as any[]).map((row: any) => Number(row.id))
+  return (rows as any[]).map((row: any) => Number(row.id))
 }
 // ผู้จัดการอัตโนมัติของแผนก ใช้เมื่อ Flow Rule เปิดขั้น manager แต่ไม่ได้ระบุผู้อนุมัติเอง
 const findDepartmentManagerId = async (conn: any, departmentId: number, submitterId: number): Promise<number | null> => {
   if (!departmentId) return null
   const [rows] = await conn.query(
     `SELECT u.id FROM users u
-       JOIN roles r ON r.id = u.role_id AND r.name = 'manager' AND r.deleted_at IS NULL
-      WHERE u.department_id = ? AND u.is_active = 1 AND u.deleted_at IS NULL AND u.id <> ?
+       JOIN company_users cu ON cu.user_id = u.id AND cu.department_id = ? AND cu.membership_status = 'active'
+       JOIN company_user_roles cur ON cur.company_id = cu.company_id AND cur.company_user_id = cu.id
+       JOIN company_roles r ON r.id = cur.company_role_id AND r.company_id = cu.company_id AND r.name = 'manager' AND r.deleted_at IS NULL
+      WHERE u.is_active = 1 AND u.deleted_at IS NULL AND u.id <> ?
       ORDER BY u.id LIMIT 1`, [departmentId, submitterId],
   )
   return rows[0] ? Number(rows[0].id) : null
@@ -812,9 +807,11 @@ const findDeptManagerIds = async (conn: any, companyId: number, departmentId: nu
   if (!departmentId) return []
   const [rows] = await conn.query(
     `SELECT u.id FROM users u
-       JOIN roles r ON r.id = u.role_id AND r.name = 'manager' AND r.deleted_at IS NULL
-      WHERE u.department_id = ? AND u.company_id = ? AND u.is_active = 1 AND u.deleted_at IS NULL AND u.id <> ?`,
-    [departmentId, companyId, excludeUserId],
+       JOIN company_users cu ON cu.user_id = u.id AND cu.company_id = ? AND cu.department_id = ? AND cu.membership_status = 'active'
+       JOIN company_user_roles cur ON cur.company_id = cu.company_id AND cur.company_user_id = cu.id
+       JOIN company_roles r ON r.id = cur.company_role_id AND r.company_id = cu.company_id AND r.name = 'manager' AND r.deleted_at IS NULL
+      WHERE u.is_active = 1 AND u.deleted_at IS NULL AND u.id <> ?`,
+    [companyId, departmentId, excludeUserId],
   )
   return (rows as any[]).map((row: any) => Number(row.id))
 }
@@ -823,7 +820,7 @@ const firstStage = (user: any, managerUserId: number | null): 'pending_mgr' | 'p
   const role = String(user.role_name ?? '').trim().toLowerCase()
   if (role === 'executive') return 'pending_hr'
   if (user.isHrDept) return 'pending_exec'
-  if (role === 'user' || role === 'admin') return managerUserId ? 'pending_mgr' : 'pending_hr'
+  if (role === 'user') return managerUserId ? 'pending_mgr' : 'pending_hr'
   return 'pending_exec'
 }
 
@@ -1033,11 +1030,13 @@ export async function flowRules(req: Request, res: Response) {
     `SELECT id, name FROM roles WHERE is_active = 1 AND deleted_at IS NULL ORDER BY name`,
   )
   const [approvers] = await db.query<any[]>(
-    `SELECT u.id, u.name, r.name AS role_name, dep.name AS department_name
-       FROM users u JOIN roles r ON r.id = u.role_id
-       LEFT JOIN departments dep ON dep.id = u.department_id
-      WHERE u.company_id = ? AND u.is_active = 1 AND u.deleted_at IS NULL
-        AND r.name IN ('manager', 'executive', 'hr', 'admin') ORDER BY u.name`, [companyId],
+    `SELECT DISTINCT u.id, u.name, r.name AS role_name, dep.name AS department_name
+       FROM users u JOIN company_users cu ON cu.user_id = u.id AND cu.company_id = ? AND cu.membership_status = 'active'
+       JOIN company_user_roles cur ON cur.company_user_id = cu.id AND cur.company_id = cu.company_id
+       JOIN company_roles r ON r.id = cur.company_role_id AND r.company_id = cu.company_id
+       LEFT JOIN departments dep ON dep.id = cu.department_id AND dep.company_id = cu.company_id
+      WHERE u.is_active = 1 AND u.deleted_at IS NULL
+        AND r.name IN ('manager', 'executive', 'hr') ORDER BY u.name`, [companyId],
   )
   res.json({
     rules: grouped.map(flowRuleRow).map((rule, index) => ({
@@ -1057,8 +1056,7 @@ export async function updateFlowRules(req: Request, res: Response) {
   needDocumentModule(req)
   need(req, PERM.flow)
   const companyId = companyIdOf(req)
-  const roleName = String(req.user!.role?.name ?? '').trim().toLocaleLowerCase()
-  if (roleName !== 'admin' && !(await isHrDivisionMember(req.user!.id, companyId))) {
+  if (!req.user!.isSystemAdmin && !(await isHrDivisionMember(req.user!.id, companyId))) {
     throw httpError(403, 'ไม่มีสิทธิ์กำหนดสิทธิ์การยื่นเอกสาร')
   }
   const incoming = req.body?.rules
@@ -1159,23 +1157,23 @@ async function buildContext(kind: Kind, v: Values, user: any, policy: Policy, to
          FROM employee_requests r
          JOIN employee_request_leave_details dl ON dl.request_id = r.id
          JOIN leave_types maternity_type ON maternity_type.id = dl.leave_type_id
-        WHERE r.employee_user_id = ? AND r.kind = 'leave' AND r.status = 'approved'
+        WHERE r.company_id = ? AND r.employee_user_id = ? AND r.kind = 'leave' AND r.status = 'approved'
           AND maternity_type.code = 'maternity'`,
-      [user.id],
+      [Number(user.company_id), user.id],
     )
     ctx.maternityEndDate = maternityRows[0]?.maternity_end_date ?? null
   }
   const [usage] = await db.query<any[]>(
     `SELECT balance_bucket, SUM(used_reserved) AS used FROM v_leave_usage
-      WHERE employee_user_id = ? AND start_date BETWEEN ? AND ? GROUP BY balance_bucket`, [user.id, policy.yearStart, policy.yearEnd],
+      WHERE company_id = ? AND employee_user_id = ? AND start_date BETWEEN ? AND ? GROUP BY balance_bucket`, [Number(user.company_id), user.id, policy.yearStart, policy.yearEnd],
   )
   for (const row of usage) ctx.usedByBucket[row.balance_bucket] = Number(row.used)
   const [emergencyUsage] = await db.query<any[]>(
     `SELECT COALESCE(SUM(used_reserved), 0) AS used
        FROM v_leave_usage
-      WHERE employee_user_id = ? AND leave_type_code = 'emergency'
+      WHERE company_id = ? AND employee_user_id = ? AND leave_type_code = 'emergency'
         AND start_date BETWEEN ? AND ?`,
-    [user.id, policy.yearStart, policy.yearEnd],
+    [Number(user.company_id), user.id, policy.yearStart, policy.yearEnd],
   )
   ctx.usedEmergency = Number(emergencyUsage[0]?.used ?? 0)
   const from = String(v.from ?? ''), to = String(v.to ?? '')
@@ -1184,9 +1182,9 @@ async function buildContext(kind: Kind, v: Values, user: any, policy: Policy, to
     const [overlap] = await db.query<any[]>(
       `SELECT request_no, DATE_FORMAT(start_date,'%Y-%m-%d') AS start_date, DATE_FORMAT(end_date,'%Y-%m-%d') AS end_date
          FROM employee_requests
-        WHERE employee_user_id = ? AND kind = 'leave' AND status IN ('pending_mgr','pending_exec','pending_hr','approved')
+        WHERE company_id = ? AND employee_user_id = ? AND kind = 'leave' AND status IN ('pending_mgr','pending_exec','pending_hr','approved')
           AND start_date <= ? AND end_date >= ?
-        ORDER BY start_date`, [user.id, to, from],
+        ORDER BY start_date`, [Number(user.company_id), user.id, to, from],
     )
     ctx.overlaps = overlap.map((row) => ({ requestNo: String(row.request_no), from: row.start_date, to: row.end_date }))
   }
@@ -1264,12 +1262,15 @@ export async function store(req: Request, res: Response) {
   const signature = checkSignature(req.body?.signature, false)
 
   const [userRows] = await db.query<any[]>(
-    `SELECT u.id, u.name, u.department_id, u.role_id, r.name AS role_name, dep.name AS department_name, dep.name = 'HR Div.' AS isHrDept,
-            COALESCE(e.sick_leave_days, 0) AS sick, COALESCE(e.personal_leave_days, 0) AS personal, COALESCE(e.vacation_leave_days, 0) AS vacation
-       FROM users u LEFT JOIN employees e ON e.user_id = u.id
-       JOIN roles r ON r.id = u.role_id
-       LEFT JOIN departments dep ON dep.id = u.department_id
-       WHERE u.id = ? AND u.deleted_at IS NULL LIMIT 1`, [me],
+    `SELECT u.id, u.name, cu.company_id, cu.department_id, cr.source_role_id AS role_id, cr.name AS role_name,
+            dep.name AS department_name, dep.name = 'HR Div.' AS isHrDept,
+            COALESCE(cu.sick_leave_days, 0) AS sick, COALESCE(cu.personal_leave_days, 0) AS personal,
+            COALESCE(cu.vacation_leave_days, 0) AS vacation
+       FROM users u JOIN company_users cu ON cu.user_id = u.id AND cu.company_id = ? AND cu.membership_status = 'active'
+       JOIN company_user_roles cur ON cur.company_user_id = cu.id AND cur.company_id = cu.company_id
+       JOIN company_roles cr ON cr.id = cur.company_role_id AND cr.company_id = cu.company_id
+       LEFT JOIN departments dep ON dep.id = cu.department_id AND dep.company_id = cu.company_id
+       WHERE u.id = ? AND u.is_active = 1 AND u.deleted_at IS NULL LIMIT 1`, [companyId, me],
   )
   const user = userRows[0]
   if (!user) throw httpError(404, 'User not found')
@@ -1477,12 +1478,15 @@ export async function resubmit(req: Request, res: Response) {
     const signature = checkSignature(req.body?.signature, false)
 
     const [userRows] = await db.query<any[]>(
-      `SELECT u.id, u.name, u.department_id, u.role_id, r.name AS role_name, dep.name AS department_name, dep.name = 'HR Div.' AS isHrDept,
-              COALESCE(e.sick_leave_days, 0) AS sick, COALESCE(e.personal_leave_days, 0) AS personal, COALESCE(e.vacation_leave_days, 0) AS vacation
-         FROM users u LEFT JOIN employees e ON e.user_id = u.id
-         JOIN roles r ON r.id = u.role_id
-         LEFT JOIN departments dep ON dep.id = u.department_id
-        WHERE u.id = ? AND u.deleted_at IS NULL LIMIT 1`, [me],
+      `SELECT u.id, u.name, cu.company_id, cu.department_id, cr.source_role_id AS role_id, cr.name AS role_name,
+              dep.name AS department_name, dep.name = 'HR Div.' AS isHrDept,
+              COALESCE(cu.sick_leave_days, 0) AS sick, COALESCE(cu.personal_leave_days, 0) AS personal,
+              COALESCE(cu.vacation_leave_days, 0) AS vacation
+         FROM users u JOIN company_users cu ON cu.user_id = u.id AND cu.company_id = ? AND cu.membership_status = 'active'
+         JOIN company_user_roles cur ON cur.company_user_id = cu.id AND cur.company_id = cu.company_id
+         JOIN company_roles cr ON cr.id = cur.company_role_id AND cr.company_id = cu.company_id
+         LEFT JOIN departments dep ON dep.id = cu.department_id AND dep.company_id = cu.company_id
+        WHERE u.id = ? AND u.is_active = 1 AND u.deleted_at IS NULL LIMIT 1`, [companyId, me],
     )
     const user = userRows[0]
     if (!user) throw httpError(404, 'User not found')
@@ -1681,12 +1685,10 @@ export async function medicalCertificate(req: Request, res: Response) {
   const myDept = await myManagedDeptId(db as any, req)
   const isDeptMgr = myDept !== null && Number(certificate.department_id) === myDept
   const isHr = await isHrDivisionMember(me, companyId)
-  const otherHrIds = await findHrUserIds(db as any, companyId, Number(certificate.employee_user_id))
-  const isAdminFallback = role === 'admin' && otherHrIds.length === 0
   const canApproveRequest = has(req, PERM.review) && Number(certificate.employee_user_id) !== me && (
     (certificate.status === 'pending_mgr' && (Number(certificate.manager_user_id) === me || isDeptMgr))
-    || (certificate.status === 'pending_exec' && (role === 'executive' || role === 'admin'))
-    || (certificate.status === 'pending_hr' && ((isHr && !isAdminFallback) || isAdminFallback))
+    || (certificate.status === 'pending_exec' && role === 'executive')
+    || (certificate.status === 'pending_hr' && isHr)
   )
   if (!(await canViewMedicalCertificate(me, Number(certificate.employee_user_id), companyId, roleName, id, canApproveRequest))) {
     throw httpError(404, 'ไม่พบใบรับรองแพทย์')
@@ -1732,7 +1734,7 @@ export async function supportingDocument(req: Request, res: Response) {
   )
   const attachment = rows[0]
   const roleName = String(req.user!.role?.name ?? '')
-  if (!attachment || !(await canViewMedicalCertificate(me, Number(attachment.employee_user_id), companyId, roleName))) {
+  if (!attachment || !(await canViewMedicalCertificate(me, Number(attachment.employee_user_id), companyId, roleName, undefined, false, req.user!.isSystemAdmin))) {
     throw httpError(404, 'ไม่พบเอกสารประกอบ')
   }
   const resolved = path.resolve(attachment.storage_path)
@@ -1764,10 +1766,7 @@ async function decide(req: Request, res: Response, action: 'approve' | 'reject')
     if (row.employee_user_id === me) throw httpError(403, 'ไม่สามารถพิจารณาเอกสารของตนเองได้')
     const myRole = String(req.user!.role?.name ?? '')
     const isExec = myRole === 'executive'
-    const isAdmin = myRole === 'admin'
-    // ขั้น HR: ทุกคนในแผนก HR Div. อนุมัติได้ (ยกเว้นผู้ยื่น) — ถ้าไม่มี HR คนอื่น admin fallback
-    const otherHrIds = await findHrUserIds(conn, companyId, row.employee_user_id)
-    const isAdminFallback = isAdmin && otherHrIds.length === 0
+    // ขั้น HR: active member ในแผนก HR Div. อนุมัติได้ (ยกเว้นผู้ยื่น)
     let stage: 'manager' | 'executive' | 'hr'
     if (row.status === 'pending_mgr') {
       // manager ที่ผูกไว้ หรือ manager คนไหนก็ได้ในแผนกเดียวกับใบ
@@ -1776,11 +1775,11 @@ async function decide(req: Request, res: Response, action: 'approve' | 'reject')
       if (row.manager_user_id !== me && !isDeptMgr) throw httpError(403, 'ไม่มีสิทธิ์พิจารณาเอกสารนี้')
       stage = 'manager'
     }
-    else if (row.status === 'pending_exec') { if (!isExec && !isAdmin) throw httpError(403, 'ไม่มีสิทธิ์พิจารณาเอกสารนี้'); stage = 'executive' }
-    else if (row.status === 'pending_hr') { if (!isHr && !isAdminFallback) throw httpError(403, 'ไม่มีสิทธิ์พิจารณาเอกสารนี้'); stage = 'hr' }
+    else if (row.status === 'pending_exec') { if (!isExec) throw httpError(403, 'ไม่มีสิทธิ์พิจารณาเอกสารนี้'); stage = 'executive' }
+    else if (row.status === 'pending_hr') { if (!isHr) throw httpError(403, 'ไม่มีสิทธิ์พิจารณาเอกสารนี้'); stage = 'hr' }
     else throw httpError(409, 'เอกสารไม่อยู่ในสถานะรออนุมัติแล้ว')
     // ผู้ยื่นไม่มีสิทธิ์อนุมัติเอกสารของตัวเองแม้มีสิทธิ์ review (HR ยื่นต้องให้ HR คนอื่นเซ็น)
-    if (!isAdminFallback && stage === 'hr') {
+    if (stage === 'hr') {
       const meIsHrMember = (await findHrUserIds(conn, companyId)).includes(me)
       if (!meIsHrMember) throw httpError(403, 'ไม่มีสิทธิ์พิจารณาเอกสารนี้')
     }
@@ -1803,7 +1802,11 @@ async function decide(req: Request, res: Response, action: 'approve' | 'reject')
       [next, action === 'reject' ? stage : null, action === 'reject' ? note : null, action, next, id, row.status],
     )
     if (!update.affectedRows) throw httpError(409, 'เอกสารไม่อยู่ในสถานะรออนุมัติแล้ว')
-    const [names] = await conn.query<any[]>(`SELECT u.name, dep.name AS department_name FROM users u LEFT JOIN departments dep ON dep.id = u.department_id WHERE u.id = ? LIMIT 1`, [me])
+    const [names] = await conn.query<any[]>(
+      `SELECT u.name, dep.name AS department_name FROM users u
+         JOIN company_users cu ON cu.user_id = u.id AND cu.company_id = ? AND cu.membership_status = 'active'
+         LEFT JOIN departments dep ON dep.id = cu.department_id AND dep.company_id = cu.company_id
+        WHERE u.id = ? LIMIT 1`, [companyId, me])
     const signatureFileId = signature ? await storeSignatureImage(conn, signature, { department: names[0]?.department_name, userName: names[0]?.name, userId: me }) : null
     await conn.execute(
       `INSERT INTO employee_request_signatures (request_id, stage, action, signer_user_id, signer_name, signature_file_id, note) VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -2032,11 +2035,10 @@ export async function validate(req: Request, res: Response) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw httpError(400, 'ข้อมูลเอกสารไม่ถูกต้อง')
 
   const [userRows] = await db.query<any[]>(
-    `SELECT u.id, COALESCE(e.sick_leave_days, 0) AS sick,
-            COALESCE(e.personal_leave_days, 0) AS personal,
-            COALESCE(e.vacation_leave_days, 0) AS vacation
-       FROM users u LEFT JOIN employees e ON e.user_id = u.id
-      WHERE u.id = ? AND u.deleted_at IS NULL LIMIT 1`, [req.user!.id],
+    `SELECT u.id, cu.company_id, COALESCE(cu.sick_leave_days, 0) AS sick,
+            COALESCE(cu.personal_leave_days, 0) AS personal, COALESCE(cu.vacation_leave_days, 0) AS vacation
+       FROM users u JOIN company_users cu ON cu.user_id = u.id AND cu.company_id = ? AND cu.membership_status = 'active'
+      WHERE u.id = ? AND u.is_active = 1 AND u.deleted_at IS NULL LIMIT 1`, [companyId, req.user!.id],
   )
   const user = userRows[0]
   if (!user) throw httpError(404, 'User not found')
@@ -2096,17 +2098,17 @@ export async function badges(req: Request, res: Response) {
   const companyId = companyIdOf(req), me = req.user!.id
   const myRole = String(req.user!.role?.name ?? '')
   const canReview = has(req, PERM.review)
-  const isExec = canReview && myRole === 'executive', isAdmin = canReview && myRole === 'admin'
+  const isExec = canReview && myRole === 'executive'
   const isHrBadge = canReview && (await findHrUserIds(db as any, companyId)).includes(me)
   const myDept = canReview ? await myManagedDeptId(db as any, req) : null
-  // รอนุมัติ: ตามขั้นตอนของแต่ละ role — manager ตาม snapshot หรือแผนกที่ดูแล, executive/admin ขั้น exec, HR Div. ขั้น HR (ไม่รวมเอกสารของตนเอง)
+  // รอนุมัติตามขั้นตอนที่กำหนดให้ role ของบริษัทนั้น
   // status คือขั้นปัจจุบันที่ compute จาก flow snapshot แล้ว จึงไม่ต้องอ่าน JSON ใน SQL
   // (ฐาน production ใช้ MySQL 5.6 ซึ่งไม่มี JSON_EXTRACT)
   const [pendingRows] = await db.query<any[]>(
     `SELECT COUNT(*) AS n FROM employee_requests r
       WHERE r.company_id = ? AND r.employee_user_id <> ?
         AND ((${canReview ? `r.status = 'pending_mgr' AND (r.manager_user_id = ? OR r.department_id = ?)` : '0 = 1'})
-          ${isExec || isAdmin ? `OR r.status = 'pending_exec'` : ''}
+          ${isExec ? `OR r.status = 'pending_exec'` : ''}
           ${isHrBadge ? `OR r.status = 'pending_hr'` : ''})`,
     canReview ? [companyId, me, me, myDept ?? -1] : [companyId, me],
   )
@@ -2143,8 +2145,9 @@ export async function dashboardSummary(req: Request, res: Response) {
   const balances: Array<{ id: string; title: string; total: number; used: number; pending: number; remaining: number }> = []
   if (policy) {
     const [entRow] = await db.query<any[]>(
-      `SELECT COALESCE(e.sick_leave_days, 0) AS sick, COALESCE(e.personal_leave_days, 0) AS personal, COALESCE(e.vacation_leave_days, 0) AS vacation
-         FROM users u LEFT JOIN employees e ON e.user_id = u.id WHERE u.id = ? AND u.deleted_at IS NULL LIMIT 1`, [me],
+      `SELECT COALESCE(cu.sick_leave_days, 0) AS sick, COALESCE(cu.personal_leave_days, 0) AS personal, COALESCE(cu.vacation_leave_days, 0) AS vacation
+         FROM users u JOIN company_users cu ON cu.user_id = u.id AND cu.company_id = ? AND cu.membership_status = 'active'
+        WHERE u.id = ? AND u.is_active = 1 AND u.deleted_at IS NULL LIMIT 1`, [companyId, me],
     )
     const entitlement = { sick: Number(entRow[0]?.sick ?? 0), personal: Number(entRow[0]?.personal ?? 0), vacation: Number(entRow[0]?.vacation ?? 0) }
     const [usage] = await db.query<any[]>(
@@ -2154,8 +2157,8 @@ export async function dashboardSummary(req: Request, res: Response) {
          FROM employee_requests r
          JOIN employee_request_leave_details dl ON dl.request_id = r.id
          JOIN leave_types lt ON lt.id = dl.leave_type_id
-        WHERE r.employee_user_id = ? AND r.kind = 'leave' AND r.status <> 'cancelled' AND r.start_date BETWEEN ? AND ?
-        GROUP BY lt.balance_bucket`, [me, policy.yearStart, policy.yearEnd],
+        WHERE r.company_id = ? AND r.employee_user_id = ? AND r.kind = 'leave' AND r.status <> 'cancelled' AND r.start_date BETWEEN ? AND ?
+        GROUP BY lt.balance_bucket`, [companyId, me, policy.yearStart, policy.yearEnd],
     )
     const byBucket: Record<string, { used: number; pending: number }> = {}
     for (const row of usage) byBucket[String(row.balance_bucket)] = { used: Number(row.used), pending: Number(row.pending) }
@@ -2184,29 +2187,34 @@ export async function people(req: Request, res: Response) {
   // HR = มีสิทธิ์พิจารณา + อยู่แผนก HR Div.
   const isHr = has(req, PERM.review) && String((req.user as any)?.department ?? '').trim().toLowerCase() === 'hr div.'
   const myRole = String(req.user!.role?.name ?? '')
-  const seeAll = isHr || myRole === 'admin'
+  const seeAll = isHr || req.user!.isSystemAdmin
   const isManager = myRole === 'manager'
+  const managerDepartmentId = isManager ? await myManagedDeptId(db as any, req) : null
   const [policyRows] = await db.query<any[]>(
     `${POLICY_SELECT} WHERE company_id = ? AND is_active = 1
       ORDER BY (year_start <= ? AND year_end >= ?) DESC, policy_year DESC LIMIT 1`, [companyId, today, today],
   )
   const policy = policyRows[0] ? policyRow(policyRows[0]) : null
   const [rows] = await db.query<any[]>(
-    `SELECT u.id, u.name, u.email, u.is_active, dep.name AS department_name, e.employee_code,
-            e.email_notifications_enabled,
-            COALESCE(e.sick_leave_days, 0) AS sick, COALESCE(e.personal_leave_days, 0) AS personal,
-            COALESCE(e.vacation_leave_days, 0) AS vacation, COALESCE(e.other_leave_days, 0) AS other,
-            DATE_FORMAT(e.employment_start_date,'%Y-%m-%d') AS start_date, DATE_FORMAT(e.appointed_date,'%Y-%m-%d') AS appointed_date
+    `SELECT u.id, u.name, u.email, (u.is_active AND cu.membership_status = 'active') AS is_active,
+            dep.name AS department_name, cu.employee_code, cu.email_notifications_enabled,
+            COALESCE(cu.sick_leave_days, 0) AS sick, COALESCE(cu.personal_leave_days, 0) AS personal,
+            COALESCE(cu.vacation_leave_days, 0) AS vacation, COALESCE(cu.other_leave_days, 0) AS other,
+            DATE_FORMAT(cu.employment_start_date,'%Y-%m-%d') AS start_date,
+            DATE_FORMAT(cu.appointed_date,'%Y-%m-%d') AS appointed_date
        FROM users u
-       LEFT JOIN employees e ON e.user_id = u.id
-       LEFT JOIN departments dep ON dep.id = u.department_id
-      WHERE u.deleted_at IS NULL AND u.company_id = ?
+       JOIN company_users cu ON cu.user_id = u.id AND cu.company_id = ?
+       JOIN company_user_roles cur ON cur.company_user_id = cu.id AND cur.company_id = cu.company_id
+       JOIN company_roles employee_role ON employee_role.id = cur.company_role_id AND employee_role.company_id = cu.company_id
+       LEFT JOIN departments dep ON dep.id = cu.department_id AND dep.company_id = cu.company_id
+      WHERE u.deleted_at IS NULL AND u.is_active = 1 AND cu.membership_status = 'active'
+        AND LOWER(TRIM(employee_role.name)) <> 'admin'
         AND ${seeAll
           ? '1 = 1'
           : isManager
-            ? '(u.id = ? OR u.department_id = (SELECT department_id FROM users me WHERE me.id = ?))'
+            ? '(u.id = ? OR cu.department_id = ?)'
             : 'u.id = ?'}
-      ORDER BY u.name`, seeAll || !isManager ? [companyId, me] : [companyId, me, me],
+      ORDER BY u.name`, seeAll ? [companyId] : isManager ? [companyId, me, managerDepartmentId ?? -1] : [companyId, me],
   )
   const [usageRows] = policy ? await db.query<any[]>(
     `SELECT r.employee_user_id,
@@ -2241,9 +2249,8 @@ export async function outingReport(req: Request, res: Response) {
   needDocumentModule(req)
   need(req, PERM.report)
   const companyId = companyIdOf(req), me = req.user!.id
-  const roleName = String(req.user!.role?.name ?? '').trim().toLowerCase()
   const departmentName = String(req.user!.department ?? '').trim().toLowerCase()
-  const canSelectEmployee = roleName === 'admin' || departmentName === 'hr div.'
+  const canSelectEmployee = req.user!.isSystemAdmin || departmentName === 'hr div.'
   const from = String(req.query.from ?? '')
   const to = String(req.query.to ?? '')
   const isDate = (value: string) => {
@@ -2313,7 +2320,8 @@ export async function outingReport(req: Request, res: Response) {
   const [signatureRows] = await db.query<any[]>(
     `SELECT image.signature_image FROM user_saved_signatures saved
        JOIN signature_images image ON image.id = saved.signature_file_id
-       JOIN users u ON u.id = saved.user_id AND u.company_id = ? AND u.deleted_at IS NULL
+       JOIN users u ON u.id = saved.user_id AND u.deleted_at IS NULL
+       JOIN company_users cu ON cu.user_id = u.id AND cu.company_id = ? AND cu.membership_status = 'active'
       WHERE saved.user_id = ? LIMIT 1`, [companyId, requestedEmployeeId],
   )
   const [pendingRows] = await db.query<any[]>(
@@ -2329,9 +2337,9 @@ export async function outingReport(req: Request, res: Response) {
   if (canSelectEmployee) {
     const [peopleRows] = await db.query<any[]>(
       `SELECT u.id, u.name, departments.name AS department
-         FROM users u
-         LEFT JOIN departments ON departments.id = u.department_id
-        WHERE u.company_id = ? AND u.deleted_at IS NULL AND u.is_active = 1
+         FROM users u JOIN company_users cu ON cu.user_id = u.id AND cu.company_id = ? AND cu.membership_status = 'active'
+         LEFT JOIN departments ON departments.id = cu.department_id AND departments.company_id = cu.company_id
+        WHERE u.deleted_at IS NULL AND u.is_active = 1
         ORDER BY u.name`,
       [companyId],
     )
@@ -2339,15 +2347,15 @@ export async function outingReport(req: Request, res: Response) {
   } else {
     const [peopleRows] = await db.query<any[]>(
       `SELECT DISTINCT u.id, u.name, departments.name AS department
-         FROM users u
-         LEFT JOIN departments ON departments.id = u.department_id
-        WHERE u.company_id = ? AND u.deleted_at IS NULL AND u.is_active = 1
+         FROM users u JOIN company_users cu ON cu.user_id = u.id AND cu.company_id = ? AND cu.membership_status = 'active'
+         LEFT JOIN departments ON departments.id = cu.department_id AND departments.company_id = cu.company_id
+        WHERE u.deleted_at IS NULL AND u.is_active = 1
           AND (u.id = ? OR EXISTS (
             SELECT 1
               FROM employee_requests related
               JOIN employee_request_signatures signature
                 ON signature.request_id = related.id AND signature.signer_user_id = ? AND signature.action = 'approved'
-             WHERE related.company_id = u.company_id AND related.employee_user_id = u.id
+             WHERE related.company_id = cu.company_id AND related.employee_user_id = u.id
                AND related.kind = 'outing' AND related.status = 'approved'
           ))
         ORDER BY u.name`,

@@ -18,8 +18,7 @@ function companyIdOf(req: Request): number {
 }
 
 function canManage(req: Request): boolean {
-  const role = String(req.user?.role?.name ?? '').trim().toLowerCase()
-  return role === 'admin'
+  return Boolean(req.user?.isSystemAdmin)
     || req.user?.permissions.some((permission) => permission.name === 'จัดการประกาศ') === true
 }
 

@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from 'react'
 import { FaFileLines, FaFilter, FaList, FaMagnifyingGlass, FaPlus, FaTableCellsLarge, FaUser, FaXmark } from 'react-icons/fa6'
 import { PaginationFooter } from '../../../../components/pagination-footer'
-import { createUser, updateUser, uploadUserAvatar, deleteUserAvatar, type User } from '../../../settings/users/services/users.service'
+import { createUser, listEmployeeRoles, updateUser, uploadUserAvatar, deleteUserAvatar, type EmployeeRoleOption, type User } from '../../../settings/users/services/users.service'
 import { listDepartments, type Department } from '../../../settings/access/departments/services/departments.service'
-import { listRoles, type Role } from '../../../settings/access/roles/services/roles.service'
 import type { Translations } from '../../../../locales'
 import { avatarSrc } from '../../../../services/avatar'
 import { useToast } from '../../../../components/toast-provider'
@@ -59,7 +58,7 @@ const isAdminRole = (role: string) => role.trim().toLowerCase() === 'admin'
 export default function DocDatabaseEmployeesPanel({ users, leaveBalances, hoursPerDay, title, subtitle, companyId, companyName, loading, error, query, onQuery, onUpdated, onCreated, copy: c }: Props) {
   const { showToast } = useToast()
   const { user: authenticatedUser, refreshUser } = useAuth()
-  const isAdmin = isAdminRole(authenticatedUser?.role.name ?? '')
+  const isAdmin = Boolean(authenticatedUser?.isSystemAdmin)
   const canCreateEmployees = Boolean(authenticatedUser && (
     isAdmin
     || (authenticatedUser.departmentModules.includes('documents_employees') && hasPermission(authenticatedUser, 'เพิ่มข้อมูลพนักงาน'))
@@ -76,7 +75,7 @@ export default function DocDatabaseEmployeesPanel({ users, leaveBalances, hoursP
   const [draft, setDraft] = useState<Draft | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
-  const [roles, setRoles] = useState<Role[]>([])
+  const [roles, setRoles] = useState<EmployeeRoleOption[]>([])
   const [departments, setDepartments] = useState<Department[]>([])
   const assignableRoles = roles.filter((role) => isAdmin || !isAdminRole(role.name))
   const [createOpen, setCreateOpen] = useState(false)
@@ -129,7 +128,7 @@ export default function DocDatabaseEmployeesPanel({ users, leaveBalances, hoursP
     setNewDraft({ firstName: '', lastName: '', email: '', phone: '', role: 'user', department: '', isActive: true, employeeCode: '', employmentStartDate: '', appointedDate: '', sickLeaveDays: 30, personalLeaveDays: 3, vacationLeaveDays: 3, otherLeaveDays: 1, emailNotificationsEnabled: false, password: '' })
     setCreateOpen(true)
     try {
-      const [roleResponse, departmentResponse] = await Promise.all([listRoles(), listDepartments()])
+      const [roleResponse, departmentResponse] = await Promise.all([listEmployeeRoles(), listDepartments()])
       const activeRoles = roleResponse.data.filter((role) => Boolean(role.isActive) && (isAdmin || !isAdminRole(role.name)))
       setRoles(activeRoles)
       setDepartments(departmentResponse.data.filter((department) => Boolean(department.isActive)))
@@ -144,7 +143,7 @@ export default function DocDatabaseEmployeesPanel({ users, leaveBalances, hoursP
     setEditing(true)
     setSaveError('')
     try {
-      const [roleResponse, departmentResponse] = await Promise.all([listRoles(), listDepartments()])
+      const [roleResponse, departmentResponse] = await Promise.all([listEmployeeRoles(), listDepartments()])
       setRoles(roleResponse.data.filter((role) => Boolean(role.isActive)))
       setDepartments(departmentResponse.data.filter((department) => Boolean(department.isActive)))
     } catch (caught) {
@@ -296,8 +295,8 @@ export default function DocDatabaseEmployeesPanel({ users, leaveBalances, hoursP
         <div className="documents-filter-actions"><button type="button" className="documents-filter-reset" onClick={resetFilters}>{c.filters.clear}</button><button type="submit" className="documents-filter-apply">{c.filters.apply}</button></div>
       </form>}
     </div>
-    {error && <div className="documents-employee-empty" role="alert">{error}</div>}
-    {loading ? <div className="documents-employee-empty">{c.employees.loading}</div> : pagedUsers.length === 0 ? <div className="documents-employee-empty">{c.employees.noMatches}</div> : layout === 'grid'
+    {error ? <div className="documents-employee-empty" role="alert">{error}</div>
+      : loading ? <div className="documents-employee-empty">{c.employees.loading}</div> : pagedUsers.length === 0 ? <div className="documents-employee-empty">{c.employees.noMatches}</div> : layout === 'grid'
       ? <div className="dms-card-grid dms-survey-grid documents-employee-grid">{pagedUsers.map((employee) => <button key={employee.id} type="button" className="dms-project-card documents-employee-card" aria-label={`${c.employees.details}: ${employee.name}`} onClick={() => openDetails(employee)} onKeyDown={(event) => activateCard(event, employee)}>
         <div className="documents-employee-card-top"><EmployeeAvatar employee={employee} onZoom={zoom}/>{statusBadge(employee)}</div>
         <h2 className="documents-employee-name">{employee.name}</h2>

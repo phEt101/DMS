@@ -54,7 +54,7 @@ export default function ReportPage({ translations, language }: { translations: T
   const [confirmExport, setConfirmExport] = useState<ExportKind | null>(null)
   const [exporting, setExporting] = useState<ExportKind | null>(null)
   const { showToast } = useToast()
-  const isPrivileged = user?.role.name.trim().toLowerCase() === 'admin'
+  const isPrivileged = Boolean(user?.isSystemAdmin)
     || (user?.department ?? '').trim().toLowerCase() === 'hr div.'
   const canViewReport = Boolean(user && hasPermission(user, 'ดูรายงานออกนอกสถานที่'))
 

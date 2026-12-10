@@ -15,7 +15,7 @@ function routeParam(value: string | string[] | undefined): string {
 }
 
 function isAdmin(user: { role?: { name?: string } } | undefined) {
-  return user?.role?.name?.trim().toLowerCase() === "admin";
+  return Boolean((user as any)?.isSystemAdmin);
 }
 
 function canManageUserAccess(user: { role?: { name?: string }; departmentModules?: string[]; permissions?: Array<{ name: string }> } | undefined) {
@@ -37,31 +37,24 @@ export const showAccess: RequestHandler = async (req, res) => {
   if (!canManageUserAccess(requester)) throw httpError(403, "ไม่มีสิทธิ์จัดการสิทธิ์รายบุคคล");
 
   const userId = routeParam(req.params.id);
+  const companyId = Number(requester?.company.id);
   const [userRows] = await db.query<(RowDataPacket & {
-    id: number; name: string; email: string; role: string; roleActive: boolean;
-    roleId: number; department: string | null; departmentId: number | null; companyId: number;
-    company: string; isActive: boolean;
+    id: number; name: string; email: string; isActive: boolean;
   })[]>(
-    `SELECT users.id, users.name, users.email, roles.name AS role, roles.is_active AS roleActive,
-            roles.id AS roleId, departments.name AS department, departments.id AS departmentId,
-            users.company_id AS companyId, companies.name AS company, users.is_active AS isActive
-       FROM users
-       INNER JOIN roles ON roles.id = users.role_id
-       LEFT JOIN departments ON departments.id = users.department_id
-       INNER JOIN companies ON companies.id = users.company_id
-      WHERE users.id = ? AND users.deleted_at IS NULL LIMIT 1`,
-    [userId],
+    `SELECT id, name, email, is_active AS isActive FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1`, [userId],
   );
   const user = userRows[0];
   if (!user) throw httpError(404, "User not found");
+  const membership = await authRepository.findCompanyMembership(Number(userId), companyId);
+  if (!membership) throw httpError(404, "Company membership not found");
 
-  const baseModules = await authRepository.findActiveModuleNamesByDepartmentId(user.departmentId ? Number(user.departmentId) : null);
-  const basePermissions = await authRepository.findActivePermissionsByRoleId(Number(user.roleId));
-  const overrides = await authRepository.findUserAccessOverrides(Number(userId));
-  const effectiveModules = await authRepository.findEffectiveModuleNames(user.departmentId ? Number(user.departmentId) : null, Number(userId));
-  const effectivePermissions = await authRepository.findEffectivePermissionsByUserId(Number(user.roleId), Number(userId));
+  const baseModules = await authRepository.findCompanyBaseModuleNames(Number(membership.companyUserId), membership.departmentId);
+  const basePermissions = await authRepository.findCompanyRolePermissions(Number(membership.companyUserId));
+  const overrides = await authRepository.findCompanyUserAccessOverrides(Number(membership.companyUserId));
+  const effectiveModules = await authRepository.findCompanyModuleNames(Number(membership.companyUserId), membership.departmentId);
+  const effectivePermissions = await authRepository.findCompanyPermissions(Number(membership.companyUserId));
 
-  const modules = await modulesRepository.findAll();
+  const modules = await modulesRepository.findAllForCompany(companyId);
   const [permissionRows] = await db.query<(RowDataPacket & { id: number; name: string; module: string; moduleId: number; isActive: number })[]>(
     `SELECT permissions.id, permissions.name, permission_modules.name AS module, permissions.module_id AS moduleId, permissions.is_active AS isActive
        FROM permissions
@@ -73,16 +66,18 @@ export const showAccess: RequestHandler = async (req, res) => {
   res.json({
     data: {
       user: {
-        id: Number(user.id), name: user.name, email: user.email, role: user.role,
-        department: user.department, company: user.company, isActive: Boolean(user.isActive),
+        id: Number(user.id), name: user.name, email: user.email,
+        role: membership.roleNames?.split(',')[0] ?? '',
+        department: membership.departmentName, company: membership.companyName, isActive: Boolean(user.isActive),
       },
       modules: modules.map((module) => ({
         id: module.id, name: module.name, isActive: Boolean(module.isActive),
+        companyEnabled: Boolean(module.isEnabled),
         // สิทธิ์เดิมจากแผนก / เพิ่มพิเศษ / ถอดพิเศษ / ผลรวมที่คนนี้เห็นจริง
         base: baseModules.includes(module.name),
         granted: overrides.moduleGrants.includes(module.id),
         denied: overrides.moduleDenies.includes(module.id),
-        effective: effectiveModules.includes(module.name),
+        effective: Boolean(module.isEnabled) && effectiveModules.includes(module.name),
       })),
       permissions: permissionRows.map((row) => ({
         id: Number(row.id), name: row.name, module: row.module, isActive: Boolean(Number(row.isActive)),
@@ -101,13 +96,14 @@ export const updateAccess: RequestHandler = async (req, res) => {
   if (!canManageUserAccess(requester)) throw httpError(403, "ไม่มีสิทธิ์จัดการสิทธิ์รายบุคคล");
 
   const userId = routeParam(req.params.id);
-  const [userRows] = await db.query<(RowDataPacket & { id: number; name: string; companyId: number; roleId: number })[]>(
-    `SELECT users.id, users.name, users.company_id AS companyId, users.role_id AS roleId
-       FROM users WHERE users.id = ? AND users.deleted_at IS NULL LIMIT 1`,
-    [userId],
+  const companyId = Number(requester?.company.id);
+  const [userRows] = await db.query<(RowDataPacket & { id: number; name: string })[]>(
+    `SELECT id, name FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1`, [userId],
   );
   const user = userRows[0];
   if (!user) throw httpError(404, "User not found");
+  const membership = await authRepository.findCompanyMembership(Number(userId), companyId);
+  if (!membership) throw httpError(404, "Company membership not found");
 
   const body = (req.body ?? {}) as Record<string, unknown>;
   const moduleGrants = positiveIdArray(body.moduleGrants, "moduleGrants");
@@ -140,7 +136,7 @@ export const updateAccess: RequestHandler = async (req, res) => {
     throw httpError(403, "ไม่สามารถแก้ไขสิทธิ์ของตนเองได้");
   }
 
-  await authRepository.setUserAccessOverrides(Number(userId), {
+  await authRepository.setCompanyUserAccessOverrides(companyId, Number(membership.companyUserId), {
     moduleGrants: [...new Set(moduleGrants)],
     moduleDenies: [...new Set(moduleDenies)],
     permissionGrants: [...new Set(permissionGrants)],

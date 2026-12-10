@@ -3,6 +3,8 @@ import type { RowDataPacket } from 'mysql2/promise'
 
 interface ActivityInput {
   userId?: number | null
+  actorCompanyId?: number | null
+  targetCompanyId?: number | null
   module: string
   action: string
   entityType: string
@@ -13,6 +15,8 @@ interface ActivityInput {
 
 export async function logActivity({
   userId = null,
+  actorCompanyId = null,
+  targetCompanyId = null,
   module,
   action,
   entityType,
@@ -23,15 +27,19 @@ export async function logActivity({
   await db.execute(
     `INSERT INTO activity_logs (
       user_id,
+      actor_company_id,
+      target_company_id,
       module,
       action,
       entity_type,
       entity_id,
       details,
       ip_address
-    ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       userId,
+      actorCompanyId,
+      targetCompanyId,
       module,
       action,
       entityType,

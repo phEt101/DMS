@@ -1,11 +1,9 @@
 import bcrypt from 'bcryptjs'
-import type { Connection, RowDataPacket } from 'mysql2/promise'
+import type { Connection, ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 
-// บัญชี admin เริ่มต้น — หนึ่งบัญชีต่อหนึ่งบริษัท (แผนก: IT Div.)
+// บัญชี admin เริ่มต้นสำหรับจัดการทุกบริษัท (แผนก: IT Div.)
 const admins = [
   { name: 'System Administrator', firstName: 'System', lastName: 'Administrator', email: 'admin@boswell.co.th', company: 'Boswell' },
-  { name: 'Boswell Digital Administrator', firstName: 'Boswell Digital', lastName: 'Administrator', email: 'admin@boswelldigital.co.th', company: 'Boswell Digital' },
-  { name: 'Big money Administrator', firstName: 'Bigmoney', lastName: 'Administrator', email: 'admin@bigmoney.co.th', company: 'Big money' },
 ] as const
 
 export async function up(connection: Connection) {
@@ -36,11 +34,14 @@ export async function up(connection: Connection) {
          WHERE id = ?`,
         [...values, userId],
       )
+      await connection.execute(
+        `INSERT IGNORE INTO system_user_roles (user_id, role_key) VALUES (?, 'system_admin')`, [userId],
+      )
       continue
     }
 
     // บางบริษัทอาจยังไม่มีแผนก IT Div. (005_departments seed เฉพาะ Boswell) — fallback ใช้แผนกแรกของบริษัทนั้น
-    await connection.execute(
+    const [created] = await connection.execute<ResultSetHeader>(
       `INSERT INTO users (name, first_name, last_name, email, password_hash, role_id, department_id, company_id, is_active)
        VALUES (?, ?, ?, ?, ?,
          (SELECT id FROM roles WHERE name = ? LIMIT 1),
@@ -51,6 +52,9 @@ export async function up(connection: Connection) {
          (SELECT id FROM companies WHERE name = ? LIMIT 1), 1)`,
       [admin.name, admin.firstName, admin.lastName, admin.email, credentialHash, 'admin',
         admin.company, 'IT Div.', admin.company, admin.company],
+    )
+    await connection.execute(
+      `INSERT IGNORE INTO system_user_roles (user_id, role_key) VALUES (?, 'system_admin')`, [created.insertId],
     )
   }
 }

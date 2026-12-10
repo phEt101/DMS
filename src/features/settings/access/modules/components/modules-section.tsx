@@ -9,9 +9,12 @@ import { hasPermission } from "../../../../auth/permissions";
 import {
   createPermissionModule,
   deletePermissionModule,
+  listCompanyPermissionModules,
   listPermissionModules,
   reorderPermissionModules,
+  setCompanyPermissionModule,
   updatePermissionModule,
+  type CompanyPermissionModule,
   type PermissionModule,
   type PermissionModuleInput,
 } from "../services/modules.service";
@@ -34,6 +37,8 @@ export function ModulesSection({ translations }: { translations: Translations })
   const canEdit = Boolean(user && hasPermission(user, "แก้ไขโมดูล"));
   const canDelete = Boolean(user && hasPermission(user, "ลบโมดูล"));
   const [modules, setModules] = useState<PermissionModule[]>([]);
+  const [companyModules, setCompanyModules] = useState<CompanyPermissionModule[]>([]);
+  const [savingCompanyModuleId, setSavingCompanyModuleId] = useState<number | null>(null);
   const [editing, setEditing] = useState<PermissionModule | null>(null);
   const [form, setForm] = useState<PermissionModuleInput>(emptyForm);
   const [open, setOpen] = useState(false);
@@ -100,6 +105,34 @@ export function ModulesSection({ translations }: { translations: Translations })
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    const companyId = user?.isSystemAdmin ? user.company?.id : undefined;
+    if (!companyId) { setCompanyModules([]); return; }
+    let active = true;
+    void listCompanyPermissionModules(companyId).then(({ data }) => {
+      if (active) setCompanyModules(data);
+    }).catch((caught: unknown) => {
+      if (active) setError(caught instanceof Error ? caught.message : settingsTranslations.loadError);
+    });
+    return () => { active = false; };
+  }, [user?.company?.id, user?.isSystemAdmin, settingsTranslations.loadError]);
+
+  async function toggleCompanyModule(module: PermissionModule) {
+    const companyId = user?.company?.id;
+    const companyModule = companyModules.find((item) => item.id === module.id);
+    if (!companyId || !companyModule || !module.isActive || savingCompanyModuleId !== null) return;
+    setSavingCompanyModuleId(module.id);
+    try {
+      const { data } = await setCompanyPermissionModule(companyId, module.id, !Boolean(companyModule.isEnabled));
+      setCompanyModules((current) => current.map((item) => item.id === data.id ? data : item));
+      setError("");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : settingsTranslations.loadError);
+    } finally {
+      setSavingCompanyModuleId(null);
+    }
+  }
 
   useEffect(() => {
     if (page > totalPages) setPage(totalPages);
@@ -278,19 +311,20 @@ export function ModulesSection({ translations }: { translations: Translations })
               <th>{settingsTranslations.sortOrder}</th>
               <th>{settingsTranslations.permissionsCount}</th>
               <th>{settingsTranslations.status}</th>
+              {user?.isSystemAdmin && <th>{user.company?.name ?? settingsTranslations.company}</th>}
               <th>{settingsTranslations.actions}</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
               <tr>
-                <td className="table-message" colSpan={5}>
+                <td className="table-message" colSpan={user?.isSystemAdmin ? 6 : 5}>
                   {settingsTranslations.loading}
                 </td>
               </tr>
             ) : filteredModules.length === 0 ? (
               <tr>
-                <td className="table-message" colSpan={5}>
+                <td className="table-message" colSpan={user?.isSystemAdmin ? 6 : 5}>
                   {settingsTranslations.noModules}
                 </td>
               </tr>
@@ -320,6 +354,22 @@ export function ModulesSection({ translations }: { translations: Translations })
                       {module.isActive ? settingsTranslations.active : settingsTranslations.inactive}
                     </span>
                   </td>
+                  {user?.isSystemAdmin && <td data-label={user.company?.name ?? settingsTranslations.company}>
+                    {(() => {
+                      const companyModule = companyModules.find((item) => item.id === module.id);
+                      const enabled = Boolean(companyModule?.isEnabled);
+                      const disabled = !Boolean(module.isActive) || savingCompanyModuleId !== null || !companyModule;
+                      return <button
+                        type="button"
+                        role="switch"
+                        aria-checked={enabled}
+                        aria-label={`${moduleName}: ${enabled ? settingsTranslations.active : settingsTranslations.inactive} ${user.company?.name ?? ""}`}
+                        className={`module-display-toggle${enabled ? " is-active" : ""}`}
+                        disabled={disabled}
+                        onClick={() => void toggleCompanyModule(module)}
+                      ><span aria-hidden="true" /></button>;
+                    })()}
+                  </td>}
                   <td data-label={settingsTranslations.actions}>
                     <div className="row-actions">
                       {canEdit && <button type="button" onClick={() => showForm(module)}>

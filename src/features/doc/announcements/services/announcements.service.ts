@@ -1,4 +1,4 @@
-import { apiUrl } from '../../../../services/api'
+import { apiUrl, apiUrlWithManagementCompany, managementCompanyHeaders } from '../../../../services/api'
 
 const BASE = '/announcements'
 
@@ -34,7 +34,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(apiUrl(`${BASE}${path}`), {
     credentials: 'include',
     ...init,
-    headers: { ...(init.body && !isFormData ? { 'Content-Type': 'application/json' } : {}), ...init.headers },
+    headers: { ...managementCompanyHeaders(), ...(init.body && !isFormData ? { 'Content-Type': 'application/json' } : {}), ...init.headers },
   })
   if (response.status === 204) return undefined as T
   const json = await response.json().catch(() => ({}))
@@ -119,5 +119,5 @@ export function markAnnouncementRead(id: number) {
 
 export function announcementFileUrl(announcementId: number, fileId: number, preview = false) {
   const query = preview ? '?preview=1' : ''
-  return apiUrl(`${BASE}/${announcementId}/files/${fileId}${query}`)
+  return apiUrlWithManagementCompany(`${BASE}/${announcementId}/files/${fileId}${query}`)
 }

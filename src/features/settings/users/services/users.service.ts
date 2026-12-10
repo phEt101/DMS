@@ -11,8 +11,36 @@ export function listUsers({ search = '', status = 'all', role = 'all', companyId
   return request(`/users?${query}`) as Promise<UserListResponse>
 }
 
+export type EmployeeRoleOption = { id: number; name: string; isActive: boolean | number }
+export function listEmployeeRoles() {
+  return request('/users/employee-roles') as Promise<{ data: EmployeeRoleOption[] }>
+}
+
 export function createUser(input: UserInput) {
   return request('/users', { method: 'POST', body: JSON.stringify(input) }) as Promise<{ data: User }>
+}
+
+export function findAvailableUsers(search: string) {
+  const query = new URLSearchParams({ search })
+  return request(`/users/directory?${query}`) as Promise<{ data: Array<{ id: number; name: string; email: string }> }>
+}
+
+export type SystemAdminDirectoryUser = { id: number; name: string; email: string; isSystemAdmin: boolean };
+
+export function listSystemAdminDirectory(search = '') {
+  const query = new URLSearchParams({ search });
+  return request(`/users/system-admins?${query}`) as Promise<{ data: SystemAdminDirectoryUser[] }>;
+}
+
+export function setSystemAdmin(id: number, isSystemAdmin: boolean) {
+  return request(`/users/system-admins/${id}`, { method: 'PUT', body: JSON.stringify({ isSystemAdmin }) }) as Promise<{ data: { id: number; isSystemAdmin: boolean } }>;
+}
+
+export function addUserMembership(id: number, input: {
+  role: string; departmentId?: number | null; employeeCode?: string | null;
+  employmentStartDate?: string | null;
+}) {
+  return request(`/users/${id}/memberships`, { method: 'POST', body: JSON.stringify(input) }) as Promise<{ data: { id: number } }>
 }
 
 export function updateUser(id: number, input: Partial<UserInput>) {

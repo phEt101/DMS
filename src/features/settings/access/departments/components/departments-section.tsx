@@ -31,7 +31,7 @@ export function DepartmentsSection({ translations }: { translations: Translation
   const settingsTranslations = translations.features.settingsUser;
   const confirm = useConfirmDialog();
   const { user } = useAuth();
-  const isAdmin = user?.role.name.trim().toLowerCase() === "admin";
+  const isAdmin = Boolean(user?.isSystemAdmin);
   const canCreate = Boolean(user && hasAnyPermission(user, "เพิ่มแผนก", "จัดการแผนก"));
   const canEdit = Boolean(user && hasAnyPermission(user, "แก้ไขแผนก", "จัดการแผนก"));
   const canDelete = Boolean(user && hasAnyPermission(user, "ลบแผนก", "จัดการแผนก"));

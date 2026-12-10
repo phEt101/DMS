@@ -1,5 +1,5 @@
 import type { DocKind, FormValues, MockDocument, SignatureStage, Status } from '../document-types'
-import { apiUrl } from '../../../services/api'
+import { apiUrl, apiUrlWithManagementCompany, managementCompanyHeaders } from '../../../services/api'
 
 const BASE = '/employee-requests'
 
@@ -12,7 +12,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(apiUrl(`${BASE}${path}`), {
     credentials: 'include',
     ...init,
-    headers: { ...(init.body && !isFormData ? { 'Content-Type': 'application/json' } : {}), ...init.headers },
+    headers: { ...managementCompanyHeaders(), ...(init.body && !isFormData ? { 'Content-Type': 'application/json' } : {}), ...init.headers },
   })
   if (response.status === 204) return undefined as T
   const json = await response.json().catch(() => ({}))
@@ -99,8 +99,8 @@ export const resubmitRequest = (id: number, data: { kind: DocKind; values: FormV
   supportingDocuments.forEach((file) => form.append('supportingDocuments', file))
   return call<{ id: number; requestNo: string; status: Status; revisionNo: number }>(`/${id}/resubmit`, { method: 'POST', body: form })
 }
-export const medicalCertificateUrl = (id: number, preview = false) => apiUrl(`${BASE}/${id}/medical-certificate${preview ? '?preview=1' : ''}`)
-export const supportingDocumentUrl = (id: number, attachmentId: number) => apiUrl(`${BASE}/${id}/supporting-documents/${attachmentId}`)
+export const medicalCertificateUrl = (id: number, preview = false) => apiUrlWithManagementCompany(`${BASE}/${id}/medical-certificate${preview ? '?preview=1' : ''}`)
+export const supportingDocumentUrl = (id: number, attachmentId: number) => apiUrlWithManagementCompany(`${BASE}/${id}/supporting-documents/${attachmentId}`)
 export const approveRequest = (id: number, data: { signature?: string; rememberSignature?: boolean }) => call<{ id: number; status: Status }>(`/${id}/approve`, body(data))
 export const decideRequest = (id: number, action: 'approve' | 'reject', data: { signature: string; rememberSignature?: boolean; note?: string }) => call<{ id: number; status: Status }>(`/${id}/${action}`, body(data))
 export const rejectRequest = (id: number, note: string) => call<{ id: number; status: Status }>(`/${id}/reject`, body({ note }))

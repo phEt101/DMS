@@ -7,10 +7,15 @@ export interface AuthUser {
   id: number;
   email: string;
   name: string;
+  isSystemAdmin?: boolean;
+  companyUserId?: number | null;
+  companyContextType?: 'membership' | 'assignment' | 'system';
+  availableCompanies?: Array<{ id: number; name: string; logoUrl: string | null }>;
   avatarUrl?: string | null;
   company?: { id: number; name: string; logoUrl: string | null };
   department?: string | null;
   departmentModules: string[];
+  enabledCompanyModules?: string[];
   role: {
     id: number;
     name: string;

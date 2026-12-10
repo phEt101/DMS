@@ -4,6 +4,7 @@ import { request } from '../../../../services/api'
 
 export type UserAccessModule = {
   id: number; name: string; isActive: boolean;
+  companyEnabled: boolean;
   base: boolean; granted: boolean; denied: boolean; effective: boolean;
 }
 export type UserAccessPermission = {

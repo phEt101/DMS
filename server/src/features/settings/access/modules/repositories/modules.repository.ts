@@ -21,6 +21,33 @@ export async function findAll() {
   );
   return rows;
 }
+
+export async function findAllForCompany(companyId: number) {
+  const [rows] = await db.execute<RowDataPacket[]>(
+    `SELECT pm.id, pm.name, pm.icon_name AS iconName, pm.is_active AS isActive,
+            pm.sort_order AS sortOrder, COALESCE(cm.is_enabled, 1) AS isEnabled
+       FROM permission_modules pm
+       LEFT JOIN company_modules cm ON cm.module_id = pm.id AND cm.company_id = ?
+      WHERE pm.deleted_at IS NULL ORDER BY pm.sort_order, pm.name`, [companyId],
+  )
+  return rows
+}
+
+export async function setCompanyModuleEnabled(companyId: number, moduleId: number, enabled: boolean) {
+  const [companies] = await db.execute<RowDataPacket[]>(
+    `SELECT id FROM companies WHERE id = ? AND is_active = 1 AND deleted_at IS NULL LIMIT 1`, [companyId],
+  )
+  if (!companies.length) throw httpError(404, 'Company not found')
+  const [modules] = await db.execute<RowDataPacket[]>(
+    `SELECT id FROM permission_modules WHERE id = ? AND deleted_at IS NULL LIMIT 1`, [moduleId],
+  )
+  if (!modules.length) throw httpError(404, 'Module not found')
+  await db.execute(
+    `INSERT INTO company_modules (company_id, module_id, is_enabled)
+     VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE is_enabled = VALUES(is_enabled)`, [companyId, moduleId, enabled],
+  )
+  return (await findAllForCompany(companyId)).find((module) => Number(module.id) === moduleId) ?? null
+}
 export async function findAllIcons() {
   const [rows] = await db.query<Array<RowDataPacket & Pick<PermissionModuleRow, "name" | "iconName" | "sortOrder" | "isActive">>>(
     `SELECT name, icon_name AS iconName, sort_order AS sortOrder, is_active AS isActive FROM permission_modules WHERE deleted_at IS NULL ORDER BY sort_order, name`,
@@ -56,6 +83,10 @@ export async function create(input: Required<PermissionModuleInput>) {
     `INSERT INTO permission_modules (name, icon_name, is_active, sort_order) VALUES (?, ?, ?, ?)`,
     [input.name, input.iconName, input.isActive, input.sortOrder],
   );
+  await db.execute(
+    `INSERT IGNORE INTO company_modules (company_id, module_id, is_enabled)
+     SELECT id, ?, 1 FROM companies WHERE is_active = 1 AND deleted_at IS NULL`, [result.insertId],
+  )
   return findById(String(result.insertId));
 }
 export async function update(id: string, input: PermissionModuleInput) {

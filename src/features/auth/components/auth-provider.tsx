@@ -8,6 +8,7 @@ import type {
   AuthUser,
   LoginCredentials,
 } from "../types/auth.types";
+import { getManagementCompanyId, setManagementCompanyId } from "../../../services/api";
 
 const MIN_LOGIN_LOADING_MS = 3000
 
@@ -39,6 +40,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(async (credentials: LoginCredentials) => {
     const startedAt = Date.now()
     const response = await authService.login(credentials);
+    const selectedCompanyId = getManagementCompanyId();
+    if (selectedCompanyId !== null && !response.data.isSystemAdmin
+      && !response.data.availableCompanies?.some((company) => company.id === selectedCompanyId)) {
+      setManagementCompanyId(null);
+    }
     setLoadingCompanyLogoUrl(response.data.company?.logoUrl ?? null)
     const remainingLoadingMs = MIN_LOGIN_LOADING_MS - (Date.now() - startedAt)
     if (remainingLoadingMs > 0) {

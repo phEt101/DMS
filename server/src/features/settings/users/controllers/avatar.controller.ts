@@ -68,9 +68,9 @@ async function currentAvatarPath(id: number | string): Promise<string | null> {
 }
 
 // ตรวจสิทธิ์เปลี่ยนรูป: ตัวเอง / admin / สิทธิ์แก้ไขของโมดูลที่เปิดให้ผู้ใช้
-function canManageAvatar(user: { id?: number; role?: { name?: string }; permissions?: Array<{ name: string }>; departmentModules?: string[] }, id: string): boolean {
+function canManageAvatar(user: { id?: number; isSystemAdmin?: boolean; permissions?: Array<{ name: string }>; departmentModules?: string[] }, id: string): boolean {
   if (user?.id !== undefined && String(user.id) === id) return true;
-  if (user?.role?.name?.trim().toLowerCase() === "admin") return true;
+  if (user?.isSystemAdmin) return true;
   const hasPermission = (name: string) => user?.permissions?.some((permission) => permission.name === name) ?? false;
   return Boolean(
     (user?.departmentModules?.includes("documents_employees") && hasPermission("แก้ไขข้อมูลพนักงาน"))
@@ -83,7 +83,7 @@ export const uploadAvatar: RequestHandler = async (req, res) => {
   const id = String(req.params.id);
   const file = req.file;
   if (!file) throw httpError(400, "กรุณาแนบไฟล์รูปโปรไฟล์ (field: avatar)");
-  const user = req.user as { id?: number; role?: { name?: string }; permissions?: Array<{ name: string }>; departmentModules?: string[] };
+  const user = req.user as { id?: number; isSystemAdmin?: boolean; permissions?: Array<{ name: string }>; departmentModules?: string[] };
   if (!canManageAvatar(user, id)) {
     deleteAvatarFile(file.filename);
     throw httpError(403, "เปลี่ยนรูปโปรไฟล์ได้เฉพาะรูปของตัวเองหรือผู้มีสิทธิ์จัดการพนักงาน");
@@ -125,7 +125,7 @@ export const uploadAvatar: RequestHandler = async (req, res) => {
 // ลบรูปโปรไฟล์ของผู้ใช้ — ใช้สิทธิ์เดียวกับ uploadAvatar
 export const removeAvatar: RequestHandler = async (req, res) => {
   const id = String(req.params.id);
-  const user = req.user as { id?: number; role?: { name?: string }; permissions?: Array<{ name: string }>; departmentModules?: string[] };
+  const user = req.user as { id?: number; isSystemAdmin?: boolean; permissions?: Array<{ name: string }>; departmentModules?: string[] };
   if (!canManageAvatar(user, id)) {
     throw httpError(403, "เปลี่ยนรูปโปรไฟล์ได้เฉพาะรูปของตัวเองหรือผู้มีสิทธิ์จัดการพนักงาน");
   }
