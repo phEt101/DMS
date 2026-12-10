@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Language, Translations } from '../../../locales'
-import { translateServerErrorMessage } from '../../../services/api'
+import { isCompanyModuleDisabledError, translateServerErrorMessage } from '../../../services/api'
 import { useAuth } from '../../auth/hooks/use-auth'
 import { hasPermission } from '../../auth/permissions'
 import { FaFileLines } from 'react-icons/fa6'
@@ -49,7 +49,7 @@ export default function PayslipsPage({ translations, language }: { translations:
     (year: number, month: number) => new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }).format(new Date(year, month - 1, 1)),
     [locale],
   )
-  const errorText = (error: unknown) => translateServerErrorMessage(error, language) || copy.loadError
+  const errorText = (error: unknown) => isCompanyModuleDisabledError(error) ? '' : translateServerErrorMessage(error, language) || copy.loadError
   const sharedProps = { copy, paginationLabels, locale, periodLabel, errorText }
 
   return (

@@ -147,9 +147,28 @@ export async function inspectEmailApprovalToken(token: string, action: ApprovalA
     || Number(row.user_company_id) !== Number(row.company_id)
     || !/^[^\s@]+@boswell\.co\.th$/i.test(row.user_email)
     || !stageMatchesRequest(row.stage, row.status) || !actorCanApproveCurrentStage(row)) return null
-  const [permissions, departmentModules] = await Promise.all([
-    authRepository.findEffectivePermissionsByUserId(row.role_id, row.approver_user_id),
-    authRepository.findEffectiveModuleNames(row.department_id, row.approver_user_id),
+  const isSystemAdmin = await authRepository.isSystemAdmin(row.approver_user_id)
+  const membership = await authRepository.findCompanyMembership(row.approver_user_id, row.company_id)
+  const assignment = membership || isSystemAdmin
+    ? null
+    : await authRepository.findActiveCrossCompanyAccess(row.approver_user_id, row.company_id)
+  if (!membership && !isSystemAdmin && !assignment) return null
+  const [permissions, departmentModules, enabledCompanyModules, memberships, assignedCompanies] = await Promise.all([
+    membership
+      ? authRepository.findCompanyPermissions(Number(membership.companyUserId))
+      : assignment
+        ? Promise.resolve(assignment.permissions)
+        : authRepository.findEffectivePermissionsByUserId(row.role_id, row.approver_user_id),
+    membership
+      ? authRepository.findCompanyModuleNames(Number(membership.companyUserId), membership.departmentId)
+      : assignment
+        ? Promise.resolve(assignment.modules)
+        : authRepository.findEffectiveModuleNames(row.department_id, row.approver_user_id),
+    authRepository.findEnabledCompanyModuleNames(row.company_id),
+    authRepository.findCompanyMemberships(row.approver_user_id),
+    isSystemAdmin
+      ? authRepository.findAllActiveCompanies()
+      : authRepository.findAssignedCompanies(row.approver_user_id),
   ])
   if (!permissions.some((permission) => permission.name === 'พิจารณาเอกสาร')
     || !departmentModules.some((module) => module === 'documents' || module.startsWith('documents_') || module === 'report')) return null
@@ -158,11 +177,23 @@ export async function inspectEmailApprovalToken(token: string, action: ApprovalA
   )
   const company = companyRows[0][0]
   if (!company) return null
+  const availableCompanies = isSystemAdmin
+    ? assignedCompanies.map((item) => ({ id: Number(item.id), name: item.name, logoUrl: item.logoUrl }))
+    : [
+      ...memberships.map((item) => ({ id: Number(item.companyId), name: item.companyName, logoUrl: item.companyLogoUrl })),
+      ...assignedCompanies
+        .filter((item) => !memberships.some((membershipItem) => Number(membershipItem.companyId) === Number(item.id)))
+        .map((item) => ({ id: Number(item.id), name: item.name, logoUrl: item.logoUrl })),
+    ]
   const actor: AuthenticatedUser = {
     id: Number(row.approver_user_id), email: row.user_email, name: row.user_name,
+    isSystemAdmin,
+    companyUserId: membership ? Number(membership.companyUserId) : null,
+    companyContextType: membership ? 'membership' : isSystemAdmin ? 'system' : 'assignment',
+    availableCompanies,
     avatarUrl: null,
     company: { id: Number(company.id), name: company.name, logoUrl: company.logo_url },
-    department: row.department_name, departmentModules,
+    department: membership?.departmentName ?? row.department_name, departmentModules, enabledCompanyModules,
     role: { id: Number(row.role_id), name: row.role_name }, permissions,
   }
   return {

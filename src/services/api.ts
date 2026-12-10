@@ -62,6 +62,12 @@ export function apiUrl(path: string) {
 const ERROR_TRANSLATIONS: Record<string, { th: string; en: string }> = {
   'Invalid or expired session': { th: 'เซสชันหมดอายุหรือไม่ถูกต้อง กรุณาเข้าสู่ระบบใหม่อีกครั้ง', en: 'Invalid or expired session' },
 }
+const COMPANY_MODULE_DISABLED_ERROR = 'This module is disabled for the selected company'
+export function isCompanyModuleDisabledError(error: unknown): boolean {
+  const text = typeof error === 'string' ? error : error instanceof Error ? error.message : ''
+  return text.trim().toLowerCase() === COMPANY_MODULE_DISABLED_ERROR.toLowerCase()
+}
+
 export function translateServerErrorMessage(message: unknown, language: 'th' | 'en' = 'th'): string {
   const text = typeof message === 'string' ? message : message instanceof Error ? message.message : ''
   const entry = text ? Object.entries(ERROR_TRANSLATIONS).find(([key]) => text.toLowerCase() === key.toLowerCase()) : undefined
