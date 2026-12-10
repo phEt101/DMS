@@ -4,6 +4,7 @@ import { db } from '../../config/database.js'
 import { env } from '../../config/env.js'
 import * as authRepository from '../auth/repositories/auth.repository.js'
 import type { AuthenticatedUser } from '../auth/services/auth.service.js'
+import { canActAtStage } from '../employee requests/services/approval-workflow.service.js'
 
 export type ApprovalStage = 'manager' | 'executive' | 'hr'
 export type ApprovalAction = 'approve' | 'reject'
@@ -33,15 +34,17 @@ export function stageMatchesRequest(stage: ApprovalStage, status: string): boole
 }
 
 function actorCanApproveCurrentStage(row: ApprovalPreviewRow): boolean {
-  if (row.stage === 'manager') {
-    return Number(row.manager_user_id) === Number(row.approver_user_id)
-      || (row.role_name === 'manager' && row.department_id !== null
-        && Number(row.department_id) === Number(row.request_department_id))
-  }
-  if (row.stage === 'executive') return row.role_name === 'executive' || row.role_name === 'admin'
-  const isHrMember = row.department_name?.trim().toLowerCase() === 'hr div.'
-  if (isHrMember) return true
-  return Number(row.hr_approver_count) === 0 && (row.role_name === 'admin' || row.role_name === 'executive')
+  const departmentMatches = row.department_id !== null
+    && Number(row.department_id) === Number(row.request_department_id)
+  return canActAtStage(row.stage, {
+    userId: Number(row.approver_user_id),
+    roleName: row.role_name,
+    isHrMember: String(row.department_name ?? '').trim().toLowerCase() === 'hr div.',
+    managesRequestDepartment: row.role_name === 'manager' && departmentMatches,
+  }, {
+    managerUserId: row.manager_user_id === null ? null : Number(row.manager_user_id),
+    hasOtherHrApprovers: Number(row.hr_approver_count) > 0,
+  })
 }
 
 export function tokenScopeMatches(
@@ -122,9 +125,14 @@ export async function inspectEmailApprovalToken(token: string, action: ApprovalA
     `SELECT t.id, t.request_id, t.approver_user_id, t.stage, t.action, t.expires_at, t.used_at, t.revoked_at,
             r.company_id, r.request_no, r.kind, r.status, r.manager_user_id,
             r.department_id AS request_department_id, r.employee_user_id,
-            (SELECT COUNT(*) FROM users hr_user JOIN departments hr_department
-               ON hr_department.id = hr_user.department_id AND hr_department.name = 'HR Div.' AND hr_department.deleted_at IS NULL
-              WHERE hr_user.company_id = r.company_id AND hr_user.is_active = 1 AND hr_user.deleted_at IS NULL
+            (SELECT COUNT(*) FROM users hr_user
+               JOIN company_users hr_cu
+                 ON hr_cu.user_id = hr_user.id AND hr_cu.company_id = r.company_id
+                AND hr_cu.membership_status = 'active'
+               JOIN departments hr_department
+                 ON hr_department.id = hr_cu.department_id AND hr_department.company_id = hr_cu.company_id
+              WHERE hr_user.is_active = 1 AND hr_user.deleted_at IS NULL
+                AND LOWER(TRIM(hr_department.name)) = 'hr div.' AND hr_department.deleted_at IS NULL
                 AND hr_user.id <> r.employee_user_id) AS hr_approver_count,
             DATE_FORMAT(r.submitted_at, '%Y-%m-%d %H:%i') AS submitted_at, r.reason,
             COALESCE(NULLIF(submitter.name, ''), CONCAT_WS(' ', submitter.first_name, submitter.last_name)) AS submitter_name,

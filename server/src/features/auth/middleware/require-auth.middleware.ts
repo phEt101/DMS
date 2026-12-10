@@ -7,6 +7,7 @@ import {
   hashSessionToken,
   SESSION_COOKIE_NAME,
 } from "../services/auth.service.js";
+import { resolveCompanyContext } from "../services/company-context.service.js";
 
 const LAST_USED_UPDATE_INTERVAL_MS = 5 * 60 * 1000;
 
@@ -35,83 +36,50 @@ export const requireAuth: RequestHandler = async (
     Boolean(session.userIsActive) &&
     Boolean(session.roleIsActive);
 
-  if (!isAuthenticated) {
+  if (!isAuthenticated || session === null) {
     throw httpError(401, "Invalid or expired session");
   }
 
-  const systemAdmin = await authRepository.isSystemAdmin(session.userId);
   const managementCompanyHeader = req.get("X-Management-Company-Id");
   const managementCompanyQuery = req.query.__companyContext;
   const requestedCompanyId = managementCompanyHeader !== undefined
     ? Number(managementCompanyHeader)
     : managementCompanyQuery !== undefined ? Number(managementCompanyQuery) : session.companyId;
   if (!Number.isSafeInteger(requestedCompanyId) || requestedCompanyId < 1) throw httpError(400, "Invalid company context");
-  const selectedCompany = await authRepository.findActiveCompanyById(requestedCompanyId);
-  if (!selectedCompany) throw httpError(403, "Company is inactive or unavailable");
 
-  const memberships = await authRepository.findCompanyMemberships(session.userId);
-  const membership = memberships.find((item) => Number(item.companyId) === requestedCompanyId) ?? null;
-  const assignment = membership || systemAdmin
-    ? null
-    : await authRepository.findActiveCrossCompanyAccess(session.userId, requestedCompanyId);
-  if (!membership && !systemAdmin && !assignment) throw httpError(403, "Active membership or assignment required");
-
-  const permissions = membership
-    ? await authRepository.findCompanyPermissions(Number(membership.companyUserId))
-    : systemAdmin
-      ? await authRepository.findEffectivePermissionsByUserId(session.roleId, session.userId)
-      : assignment!.permissions;
-  const departmentModules = membership
-    ? await authRepository.findCompanyModuleNames(Number(membership.companyUserId), membership.departmentId)
-    : systemAdmin
-      ? await authRepository.findEffectiveModuleNames(session.departmentId, session.userId)
-      : assignment!.modules;
-  const enabledCompanyModules = await authRepository.findEnabledCompanyModuleNames(requestedCompanyId);
+  const context = await resolveCompanyContext({
+    userId: Number(session.userId),
+    legacyCompanyId: Number(session.companyId),
+    legacyCompanyName: session.companyName,
+    legacyCompanyLogoUrl: session.companyLogoUrl,
+    legacyDepartmentId: session.departmentId === null ? null : Number(session.departmentId),
+    legacyDepartmentName: session.departmentName,
+    legacyRoleId: Number(session.roleId),
+    legacyRoleName: session.roleName,
+  }, { requestedCompanyId, strict: true });
 
   const requiredModules = modulesForPath(req.path, req.method, req.query.awaiting === 'me');
   if (requiredModules?.length && !requiredModules.includes('modules')) {
     const sharedDocumentDetail = /^\/employee-requests\/\d+(?:\/(?:medical-certificate|supporting-documents))?$/.test(req.path)
-    const isAdminSettingsRoute = systemAdmin && ['/companies', '/departments', '/roles', '/permissions', '/permissions/modules'].some((prefix) => req.path.startsWith(prefix));
+    const isAdminSettingsRoute = context.isSystemAdmin && ['/companies', '/departments', '/roles', '/permissions', '/permissions/modules'].some((prefix) => req.path.startsWith(prefix));
     const companyModulesToCheck = sharedDocumentDetail ? ['documents', 'documents_pending'] : requiredModules
     const companyModuleEnabled = (await Promise.all(companyModulesToCheck.map((name) => authRepository.isCompanyModuleEnabled(requestedCompanyId, name)))).some(Boolean)
     if (!isAdminSettingsRoute && !companyModuleEnabled) {
       throw httpError(403, "This module is disabled for the selected company");
     }
-    const hasDocumentAccess = departmentModules.includes('documents') || departmentModules.includes('documents_pending')
-    const departmentModuleAllowed = requiredModules.some((name) => departmentModules.includes(name))
-    if (!systemAdmin && !(sharedDocumentDetail ? hasDocumentAccess : departmentModuleAllowed)) {
+    const hasDocumentAccess = context.departmentModules.includes('documents') || context.departmentModules.includes('documents_pending')
+    const departmentModuleAllowed = requiredModules.some((name) => context.departmentModules.includes(name))
+    if (!context.isSystemAdmin && !(sharedDocumentDetail ? hasDocumentAccess : departmentModuleAllowed)) {
       throw httpError(403, "Module access is not assigned for this company");
     }
   }
-
-  const assignedCompanies = systemAdmin ? await authRepository.findAllActiveCompanies() : await authRepository.findAssignedCompanies(session.userId);
-  const availableCompanies = systemAdmin
-    ? assignedCompanies.map((company) => ({ id: Number(company.id), name: company.name, logoUrl: company.logoUrl }))
-    : [
-      ...memberships.map((company) => ({ id: Number(company.companyId), name: company.companyName, logoUrl: company.companyLogoUrl })),
-      ...assignedCompanies
-        .filter((company) => !memberships.some((item) => Number(item.companyId) === Number(company.id)))
-        .map((company) => ({ id: Number(company.id), name: company.name, logoUrl: company.logoUrl })),
-    ];
 
   req.user = {
     id: session.userId,
     email: session.email,
     name: session.name,
     avatarUrl: avatarUrlOf(session.avatarPath),
-    isSystemAdmin: systemAdmin,
-    companyUserId: membership ? Number(membership.companyUserId) : null,
-    companyContextType: membership ? "membership" : systemAdmin ? "system" : "assignment",
-    availableCompanies,
-    company: { id: selectedCompany.id, name: selectedCompany.name, logoUrl: selectedCompany.logoUrl },
-    department: membership?.departmentName ?? (systemAdmin ? session.departmentName : null),
-    departmentModules,
-    enabledCompanyModules,
-    role: {
-      id: membership?.roleIds ? Number(membership.roleIds.split(",")[0]) : systemAdmin ? session.roleId : 0,
-      name: membership?.roleNames?.split(",")[0] ?? (systemAdmin ? session.roleName : "delegated"),
-    },
-    permissions,
+    ...context,
   };
 
   req.sessionId = session.sessionId;

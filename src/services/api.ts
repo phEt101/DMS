@@ -3,9 +3,10 @@ const RAW_API_PREFIX = import.meta.env.VITE_API_URL ?? '/boswell-api/v1'
 let API_PREFIX = RAW_API_PREFIX
 const MANAGEMENT_COMPANY_KEY = 'dms-management-company-id'
 
+// localStorage (not sessionStorage): the selected company must stay consistent across tabs.
 export function getManagementCompanyId(): number | null {
   if (typeof window === 'undefined') return null
-  const rawId = window.sessionStorage.getItem(MANAGEMENT_COMPANY_KEY)
+  const rawId = window.localStorage.getItem(MANAGEMENT_COMPANY_KEY)
   if (!rawId) return null
   const companyId = Number(rawId)
   return Number.isSafeInteger(companyId) && companyId > 0 ? companyId : null
@@ -13,8 +14,8 @@ export function getManagementCompanyId(): number | null {
 
 export function setManagementCompanyId(companyId: number | null): void {
   if (typeof window === 'undefined') return
-  if (companyId === null) window.sessionStorage.removeItem(MANAGEMENT_COMPANY_KEY)
-  else window.sessionStorage.setItem(MANAGEMENT_COMPANY_KEY, String(companyId))
+  if (companyId === null) window.localStorage.removeItem(MANAGEMENT_COMPANY_KEY)
+  else window.localStorage.setItem(MANAGEMENT_COMPANY_KEY, String(companyId))
 }
 
 /** Headers for API calls that use fetch directly instead of request(). */

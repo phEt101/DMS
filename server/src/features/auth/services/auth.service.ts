@@ -2,6 +2,7 @@ import { avatarUrlOf } from "../../settings/users/middleware/avatar-upload.middl
 import { createHash, randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import * as authRepository from "../repositories/auth.repository.js";
+import { resolveCompanyContext } from "./company-context.service.js";
 
 export const SESSION_COOKIE_NAME = "dms_session";
 const SESSION_DURATION_MS = 8 * 60 * 60 * 1000;
@@ -115,25 +116,16 @@ export async function login(input: LoginInput): Promise<LoginResult> {
   });
   if (sessionId === null) throw new AuthenticationError();
 
-  const isSystemAdmin = await authRepository.isSystemAdmin(user.id);
-  const memberships = await authRepository.findCompanyMemberships(user.id);
-  const assignments = await authRepository.findAssignedCompanies(user.id);
-  const currentMembership = memberships.find((item) => Number(item.companyId) === Number(user.companyId)) ?? null;
-  const permissions = currentMembership
-    ? await authRepository.findCompanyPermissions(Number(currentMembership.companyUserId))
-    : await authRepository.findEffectivePermissionsByUserId(user.roleId, user.id);
-  const departmentModules = currentMembership
-    ? await authRepository.findCompanyModuleNames(Number(currentMembership.companyUserId), currentMembership.departmentId)
-    : await authRepository.findEffectiveModuleNames(user.departmentId, user.id);
-  const enabledCompanyModules = await authRepository.findEnabledCompanyModuleNames(Number(currentMembership?.companyId ?? user.companyId));
-  const availableCompanies = isSystemAdmin
-    ? await authRepository.findAllActiveCompanies()
-    : [
-      ...memberships.map((company) => ({ id: Number(company.companyId), name: company.companyName, logoUrl: company.companyLogoUrl })),
-      ...assignments
-        .filter((assigned) => !memberships.some((membership) => Number(membership.companyId) === Number(assigned.id)))
-        .map((company) => ({ id: Number(company.id), name: company.name, logoUrl: company.logoUrl })),
-    ];
+  const context = await resolveCompanyContext({
+    userId: Number(user.id),
+    legacyCompanyId: Number(user.companyId),
+    legacyCompanyName: user.companyName,
+    legacyCompanyLogoUrl: user.companyLogoUrl,
+    legacyDepartmentId: user.departmentId === null ? null : Number(user.departmentId),
+    legacyDepartmentName: user.departmentName,
+    legacyRoleId: Number(user.roleId),
+    legacyRoleName: user.roleName,
+  }, { requestedCompanyId: Number(user.companyId), strict: false });
 
   return {
     token,
@@ -142,22 +134,8 @@ export async function login(input: LoginInput): Promise<LoginResult> {
       id: user.id,
       email: user.email,
       name: user.name,
-      isSystemAdmin,
-      companyUserId: currentMembership ? Number(currentMembership.companyUserId) : null,
-      companyContextType: isSystemAdmin ? 'system' : 'membership',
-      availableCompanies,
       avatarUrl: avatarUrlOf(user.avatarPath),
-      company: currentMembership
-        ? { id: Number(currentMembership.companyId), name: currentMembership.companyName, logoUrl: currentMembership.companyLogoUrl }
-        : { id: user.companyId, name: user.companyName, logoUrl: user.companyLogoUrl },
-      department: currentMembership?.departmentName ?? user.departmentName,
-      departmentModules,
-      enabledCompanyModules,
-      role: {
-        id: currentMembership?.roleIds ? Number(currentMembership.roleIds.split(',')[0]) : user.roleId,
-        name: currentMembership?.roleNames?.split(',')[0] ?? user.roleName,
-      },
-      permissions,
+      ...context,
     },
   };
 }

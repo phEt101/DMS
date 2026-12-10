@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto'
 import { db } from '../../../config/database.js'
 import { httpError } from '../../../middleware/errors.js'
 import { validateRequest, weekdaysBetween as weekdaysBetweenImported, type Kind, type LeaveTypeRow, type Policy, type ValidationContext, type Values } from '../services/employee-requests.validation.js'
-import { nextRequestStatus } from '../services/approval-workflow.service.js'
+import { canActAtStage, nextRequestStatus } from '../services/approval-workflow.service.js'
 import { logActivity } from '../../settings/activity/repositories/activity.repository.js'
 import { avatarUrlOf } from '../../settings/users/middleware/avatar-upload.middleware.js'
 import { deliverEmployeeRequestEmail } from '../../email/email.service.js'
@@ -1815,31 +1815,27 @@ async function decide(req: Request, res: Response, action: 'approve' | 'reject',
     }
     if (row.employee_user_id === me) throw httpError(403, 'ไม่สามารถพิจารณาเอกสารของตนเองได้')
     const myRole = String(req.user!.role?.name ?? '')
-    const isExec = myRole === 'executive'
-    const isAdmin = myRole === 'admin'
-    // ขั้น HR: ทุกคนในแผนก HR Div. อนุมัติได้ (ยกเว้นผู้ยื่น) — ถ้าไม่มี HR คนอื่น admin fallback
-    const otherHrIds = await findHrUserIds(conn, companyId, row.employee_user_id)
-    const isAdminFallback = isAdmin && otherHrIds.length === 0
-    const isExecutiveFallback = isExec && otherHrIds.length === 0
     let stage: 'manager' | 'executive' | 'hr'
-    if (row.status === 'pending_mgr') {
-      // manager ที่ผูกไว้ หรือ manager คนไหนก็ได้ในแผนกเดียวกับใบ
-      const myDept = await myManagedDeptId(conn, req)
-      const isDeptMgr = myDept !== null && Number(row.department_id) === myDept
-      if (row.manager_user_id !== me && !isDeptMgr) throw httpError(403, 'ไม่มีสิทธิ์พิจารณาเอกสารนี้')
-      stage = 'manager'
-    }
-    else if (row.status === 'pending_exec') { if (!isExec && !isAdmin) throw httpError(403, 'ไม่มีสิทธิ์พิจารณาเอกสารนี้'); stage = 'executive' }
-    else if (row.status === 'pending_hr') { if (!(await isHrDivisionMember(me, companyId)) && !isAdminFallback && !isExecutiveFallback) throw httpError(403, 'ไม่มีสิทธิ์พิจารณาเอกสารนี้'); stage = 'hr' }
+    if (row.status === 'pending_mgr') stage = 'manager'
+    else if (row.status === 'pending_exec') stage = 'executive'
+    else if (row.status === 'pending_hr') stage = 'hr'
     else throw httpError(409, 'เอกสารไม่อยู่ในสถานะรออนุมัติแล้ว')
     if (emailContext && approvalStageForStatus(row.status) !== emailContext.preview.stage) {
       throw httpError(409, 'ลิงก์อนุมัติไม่ตรงกับขั้นตอนปัจจุบันของเอกสาร')
     }
-    // ผู้ยื่นไม่มีสิทธิ์อนุมัติเอกสารของตัวเองแม้มีสิทธิ์ review (HR ยื่นต้องให้ HR คนอื่นเซ็น)
-    if (!isAdminFallback && !isExecutiveFallback && stage === 'hr') {
-      const meIsHrMember = (await findHrUserIds(conn, companyId)).includes(me)
-      if (!meIsHrMember) throw httpError(403, 'ไม่มีสิทธิ์พิจารณาเอกสารนี้')
-    }
+    // กฎสิทธิ์ต่อขั้นรวมอยู่ที่ canActAtStage() ที่เดียว — ใช้ร่วมกับลิงก์อนุมัติทางอีเมล
+    const myManagedDepartment = stage === 'manager' ? await myManagedDeptId(conn, req) : null
+    const otherHrIds = await findHrUserIds(conn, companyId, row.employee_user_id)
+    const allowed = canActAtStage(stage, {
+      userId: me,
+      roleName: myRole,
+      isHrMember: stage === 'hr' && (await findHrUserIds(conn, companyId)).includes(me),
+      managesRequestDepartment: myManagedDepartment !== null && Number(row.department_id) === myManagedDepartment,
+    }, {
+      managerUserId: row.manager_user_id === null ? null : Number(row.manager_user_id),
+      hasOtherHrApprovers: otherHrIds.length > 0,
+    })
+    if (!allowed) throw httpError(403, 'ไม่มีสิทธิ์พิจารณาเอกสารนี้')
 
     // เอกสารที่ต้องผ่าน HR จะบันทึกหลัง HR อนุมัติเท่านั้น แม้ snapshot เก่าจะระบุขั้นก่อนหน้า
     let flowSnapshot: { manager: boolean; executive: boolean; hr: boolean; stages?: string[]; recordAfterStage?: string } | null = null
@@ -1916,8 +1912,8 @@ async function decide(req: Request, res: Response, action: 'approve' | 'reject',
     }
     if (next === 'pending_hr') {
       // ขั้น HR: แจ้งทุกคนใน HR Div. (ยกเว้นผู้ยื่น) — ใครอนุมัติก็ได้; ถ้าไม่มี HR คนอื่น fallback executive/admin
-      const hrRecipients = await findHrUserIds(conn, companyId, row.employee_user_id)
-      emailNotificationIds.push(...(await notify(conn, hrRecipients.length ? hrRecipients : await findExecUserIds(conn, companyId), id, 'submitted', 'hr')))
+      const hrRecipients = otherHrIds.length ? otherHrIds : await findExecUserIds(conn, companyId)
+      emailNotificationIds.push(...(await notify(conn, hrRecipients, id, 'submitted', 'hr')))
     }
     await conn.execute(
       `UPDATE employee_request_email_approval_tokens SET revoked_at = CURRENT_TIMESTAMP

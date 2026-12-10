@@ -7,7 +7,7 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test src/features/email/*.test.ts src/features/auth/*.test.ts src/features/auth/services/*.test.ts src/features/auth/middleware/*.test.ts",
+    "test": "node --import tsx --test src/features/email/*.test.ts src/features/auth/*.test.ts src/features/auth/services/*.test.ts src/features/auth/middleware/*.test.ts \"src/features/employee requests/services/*.test.ts\"",
     "email:test": "tsx scripts/test-email.ts",
     "email:retry": "tsx scripts/retry-failed-emails.ts",
     "start": "node dist/src/server.js",

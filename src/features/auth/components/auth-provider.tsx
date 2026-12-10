@@ -83,10 +83,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const refreshWhenVisible = () => {
       if (document.visibilityState === "visible") void refreshUser(true)
     }
-    const intervalId = window.setInterval(refreshWhenVisible, 5000)
+    // No polling: a 5s timer re-ran the full auth+permission resolution for every logged-in
+    // client. Profile/module changes already refresh through the events above.
     document.addEventListener("visibilitychange", refreshWhenVisible)
     return () => {
-      window.clearInterval(intervalId)
       document.removeEventListener("visibilitychange", refreshWhenVisible)
     }
   }, [refreshUser, user?.id])
