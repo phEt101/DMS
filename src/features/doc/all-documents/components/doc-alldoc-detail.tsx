@@ -15,6 +15,7 @@ type Props = {
   dateText: (value: string) => string
   canApprove: boolean
   canCancel: boolean
+  canEdit: boolean
   canResubmit: boolean
   canViewMedicalCertificate: boolean
   canEditLeaveDates: boolean
@@ -23,6 +24,7 @@ type Props = {
   onSign: () => void
   onReject: () => void
   onCancel: () => void
+  onEdit: () => void
   onResubmit: () => void
   onEditLeaveDates: () => void
   copy: any
@@ -64,11 +66,14 @@ type FlowSnap = { stages: FlowKey[]; recordAfterStage: string | null } | null
 const STAGE_OF: Record<FlowKey, SignatureStage> = { manager: 'ผู้จัดการแผนก', executive: 'ผู้ประกอบการ', hr: 'HR' }
 const ALL_STAGES = ['ผู้ยื่น', 'ผู้จัดการแผนก', 'ผู้ประกอบการ', 'HR'] as SignatureStage[]
 
-export default function DocAllDocumentsDetail({ document: doc, policy, detailValues, kindTitle, statusLabel, dateText, canApprove, canCancel, canResubmit, canViewMedicalCertificate, canEditLeaveDates, editLogs, onClose, onSign, onReject, onCancel, onResubmit, onEditLeaveDates, copy: c }: Props) {
+export default function DocAllDocumentsDetail({ document: doc, policy, detailValues, kindTitle, statusLabel, dateText, canApprove, canCancel, canEdit, canResubmit, canViewMedicalCertificate, canEditLeaveDates, editLogs, onClose, onSign, onReject, onCancel, onEdit, onResubmit, onEditLeaveDates, copy: c }: Props) {
   const leaveNames: Record<string, string> = c.leaveTypes
   const displayStatus = displayStatusOf(doc)
+  // การขอข้อมูลเพิ่มเติมปิดรอบเป็น rejected เช่นเดียวกับการไม่อนุมัติ
+  // ผู้ยื่นจึงสร้างคำขอใหม่จากใบเดิมได้
+  const infoRequested = false
   const statusStyle = displayStatus === 'approved' ? 'is-done'
-    : displayStatus === 'resubmitted' ? 'is-revised'
+    : displayStatus === 'resubmitted' || infoRequested ? 'is-revised'
       : displayStatus === 'rejected' || displayStatus === 'cancelled' ? 'is-cancelled'
         : 'is-submitted'
   // ขั้นปัจจุบัน/ผู้ที่ไม่อนุมัติ — ใช้ป้ายขั้นแยกจากชื่อสถานะ
@@ -82,7 +87,9 @@ export default function DocAllDocumentsDetail({ document: doc, policy, detailVal
   const rejectedStageKey: SignatureStage | undefined = doc.rejectedBy === 'manager' ? 'ผู้จัดการแผนก'
     : doc.rejectedBy === 'executive' ? 'ผู้ประกอบการ'
       : doc.rejectedBy === 'hr' ? 'HR' : undefined
-  const rejectionLabel = displayStatus === 'resubmitted' ? c.detail.rejectionReasonPrevious : c.detail.rejectionReason
+  const rejectionLabel = infoRequested
+    ? c.detail.requestInfoReason
+    : displayStatus === 'resubmitted' ? c.detail.rejectionReasonPrevious : c.detail.rejectionReason
   const rejectionBy = rejectedStageKey
     ? [doc.signatures?.[rejectedStageKey]?.name, stageNameOf(doc.rejectedBy ?? '')].filter(Boolean).join(' · ')
     : ''
@@ -138,7 +145,7 @@ export default function DocAllDocumentsDetail({ document: doc, policy, detailVal
     <h2 className="dms-modal-title">{c.detail.title}</h2><p className="dms-modal-subtitle">{doc.no} · {c.detail.submittedAt} {submittedDateTime}</p><button type="button" className="modal-close documents-detail-close" aria-label={c.detail.close} onClick={(event) => { event.stopPropagation(); onClose() }}>×</button>
     <div className="dms-create-doc-body documents-detail-body">
       <div className="documents-detail-header"><div><span className={`dms-card-status ${statusStyle}`}>{statusLabel}</span>{doc.revisionNo ? <span className="documents-revision-badge">{String(c.detail.revisionNo).replace('{n}', String(doc.revisionNo))}</span> : null}{doc.resubmittedFromRequestNo && <small className="documents-resubmission-label">{String(c.detail.resubmittedFrom).replace('{no}', doc.resubmittedFromRequestNo)}</small>}{displayStatus === 'resubmitted' && currentStageLabel && <small className="documents-detail-stage">{c.detail.waiting} · {currentStageLabel}</small>}<h2 id="document-detail-title">{doc.title}</h2>{doc.resubmittedAt && <small className="documents-detail-revised-at">{String(c.detail.resubmittedOn).replace('{date}', dateText(String(doc.resubmittedAt).slice(0, 10)))}</small>}</div>{canResubmit && <button type="button" className="documents-primary documents-detail-resubmit" onClick={onResubmit}>{c.detail.resubmit}</button>}</div>
-      {(displayStatus === 'rejected' || displayStatus === 'resubmitted') && doc.note && <section className="documents-rejection-panel">
+      {(displayStatus === 'rejected' || displayStatus === 'resubmitted' || infoRequested) && doc.note && <section className={`documents-rejection-panel${infoRequested ? ' is-info' : ''}`}>
         <div className="documents-rejection-head"><span className="documents-rejection-mark">!</span><h3>{rejectionLabel}</h3>{rejectionAt && <small>{rejectionAt}</small>}</div>
         <p className="documents-rejection-reason">{doc.note}</p>
         {rejectionBy && <div className="documents-rejection-by">{c.detail.rejectedBy} {rejectionBy}</div>}
@@ -240,15 +247,15 @@ export default function DocAllDocumentsDetail({ document: doc, policy, detailVal
             <div className="documents-workflow-copy"><b>{stageLabel}</b><small>{workflowText}</small></div>
           </div>
         </div>
-      })}</div>{doc.note && displayStatus !== 'rejected' && displayStatus !== 'resubmitted' && <p className="documents-review-note">{c.detail.rejectionNote}: {doc.note}</p>}</section>
+      })}</div>{doc.note && displayStatus !== 'rejected' && displayStatus !== 'resubmitted' && !infoRequested && <p className="documents-review-note">{c.detail.rejectionNote}: {doc.note}</p>}</section>
       {doc.reviewHistory && doc.reviewHistory.length > 0 && <section className="dms-pm-create-section documents-detail-section">
         <h3>{c.detail.reviewHistory}</h3>
         <div className="documents-review-rounds">{doc.reviewHistory.map((round) => <article className="documents-review-round" key={round.roundNo}>
           <div className="documents-review-round-head"><b>{String(c.detail.roundNo).replace('{n}', String(round.roundNo))}</b><small>{[round.submittedAt ? `${c.detail.submittedAt} ${dateText(String(round.submittedAt).slice(0, 10))}` : '', round.resubmittedAt ? String(c.detail.resubmittedOn).replace('{date}', dateText(String(round.resubmittedAt).slice(0, 10))) : ''].filter(Boolean).join(' · ')}</small></div>
-          {round.rejectionNote && <p className="documents-review-round-note"><b>{c.detail.rejectionReason}:</b> {round.rejectionNote}</p>}
+          {(round.closeAction === 'requested_info' ? round.requestInfoNote : round.rejectionNote) && <p className="documents-review-round-note"><b>{round.closeAction === 'requested_info' ? c.detail.requestInfoReasonPrevious : c.detail.rejectionReason}:</b> {round.closeAction === 'requested_info' ? round.requestInfoNote : round.rejectionNote}</p>}
           {round.decisions.length > 0 && <ul className="documents-review-decisions">{round.decisions.map((decision, index) => <li key={`${decision.stage}-${index}`}>
             <span>{stageNameOf(decision.stage)}</span>
-            <small>{[decision.signerName, decision.signedAt ? dateText(String(decision.signedAt).slice(0, 10)) : '', decision.action === 'rejected' ? c.detail.rejected : decision.action === 'submitted' ? c.detail.submitted : c.statuses?.approved].filter(Boolean).join(' · ')}</small>
+            <small>{[decision.signerName, decision.signedAt ? dateText(String(decision.signedAt).slice(0, 10)) : '', decision.action === 'rejected' ? c.detail.rejected : decision.action === 'requested_info' ? c.detail.requestInfoReason : decision.action === 'submitted' ? c.detail.submitted : c.statuses?.approved].filter(Boolean).join(' · ')}</small>
             {decision.note && <em>{decision.note}</em>}
           </li>)}</ul>}
         </article>)}</div>
@@ -262,13 +269,16 @@ export default function DocAllDocumentsDetail({ document: doc, policy, detailVal
         return <div className="documents-portrait-card documents-portrait-card--pending" key={stage}>{shown ? <img src={shown} alt={stageLabel} onClick={() => zoom(shown, sig?.name ?? doc.employee)} /> : <div className="documents-portrait-empty">•</div>}<b>{stageLabel}</b><small>{sig ? `${sig.name} · ${dateText(sig.date)}` : stage === 'ผู้ยื่น' ? `${doc.employee} · ${dateText(doc.date)}` : c.detail.waiting}</small></div>
       })}</div></section>
       <section className="dms-pm-create-section documents-detail-section"><h3>{c.detail.signature}</h3><div className="documents-signature-list">{(['ผู้ยื่น','ผู้จัดการแผนก','ผู้ประกอบการ','HR'] as SignatureStage[]).filter((stage) => doc.signatures?.[stage] && !(doc.status === 'rejected' && stage === rejectedStage)).map((stage) => {const sig=doc.signatures?.[stage];const stageLabel=stage==='ผู้ยื่น'?c.detail.submitted:stage==='ผู้ประกอบการ'?c.detail.executive:stage==='HR'?c.detail.hr:c.detail.manager;return <div className="documents-signature-card" key={stage}>{sig!.image?<div className="documents-signature-image"><img src={sig!.image} alt={`${c.detail.signature}: ${stageLabel}`}/></div>:<div className="documents-signature-image documents-signature-image--empty">{c.detail.confirmedNoSign ?? 'ยืนยันโดยไม่เซ็น'}</div>}<b>{stageLabel}</b><small>{sig!.name} · {dateText(sig!.date)}</small></div>})}</div></section>
-      {canApprove&&<div className="documents-detail-actions"><button className="dms-create-btn" onClick={onSign}><FaPenNib /> {c.detail.signApproval}</button><button className="documents-reject" onClick={onReject}>{c.detail.reject}</button></div>}
-      {canCancel&&<button className="dms-back-btn" onClick={onCancel}>{c.detail.cancel}</button>}
+    </div>
+      {(canApprove || canCancel || canEdit) && <div className="documents-modal-actions documents-detail-actions documents-detail-footer">
+        {canCancel && <button type="button" className="dms-back-btn documents-detail-cancel" onClick={onCancel}>{c.detail.cancel}</button>}
+        {canEdit && <button type="button" className="dms-back-btn documents-detail-edit" onClick={onEdit}>{c.detail.edit ?? 'แก้ไขคำขอ'}</button>}
+        {canApprove && <><button type="button" className="documents-reject documents-detail-reject" onClick={onReject}>{c.detail.reject}</button><button type="button" className="dms-create-btn documents-detail-approve" onClick={onSign}><FaPenNib /> {c.detail.signApproval}</button></>}
+      </div>}
       {zoomAvatar && <div className="documents-avatar-lightbox" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setZoomAvatar(null) }}>
         <button type="button" className="modal-close documents-avatar-lightbox-close" aria-label={c.detail.close} onClick={() => setZoomAvatar(null)}>×</button>
         <img src={zoomAvatar.src} alt={zoomAvatar.name} />
         <strong>{zoomAvatar.name}</strong>
       </div>}
-    </div>
   </section></div>
 }

@@ -55,6 +55,9 @@
     "switchLanguage": "เปลี่ยนเป็นภาษาอังกฤษ"
   },
   "features": {
+    "seleActivity": {
+      "general": "ทั่วไป", "create": "สร้างรายการ", "createSub": "สร้างและติดตามรายการบันทึกการทำงาน", "report": "บันทึกการทำงาน SALE", "weekly": "Weekly Sale Report", "add": "+ เพิ่มบันทึก", "search": "ค้นหารายการหรือพนักงาน", "filter": "ตัวกรอง", "all": "ทุกคน", "employee": "พนักงาน", "from": "ตั้งแต่วันที่", "to": "ถึงวันที่", "records": "รายการ", "loading": "กำลังโหลด…", "empty": "ไม่พบบันทึก", "detail": "บันทึกการทำงาน", "statusDraft": "แบบร่าง", "statusPendingManager": "รอผู้จัดการตรวจสอบ", "statusPendingHr": "รอ HR ตรวจสอบ", "statusPendingExecutive": "รอผู้บริหารตรวจสอบ", "statusApproved": "อนุมัติแล้ว", "statusRejected": "ไม่อนุมัติ", "statusCancelled": "ยกเลิกแล้ว", "changeType": "เปลี่ยนประเภทการบันทึก", "internal": "บันทึกการทำงานภายในบริษัท", "outside": "บันทึกการทำงานนอกสถานที่", "outsideHint": "ยื่นขอออกไปปฏิบัติงานนอกบริษัท", "internalHint": "บันทึกการทำงานภายในบริษัท", "modalTitle": "สร้างคำขอหลัก", "modalIntro": "เลือกประเภทการบันทึกการทำงาน", "date": "วันที่", "start": "เวลาเริ่ม", "end": "เวลาสิ้นสุด", "company": "บริษัท/หน่วยงาน", "project": "โครงการ/งาน", "customerName": "ชื่อลูกค้า", "position": "ตำแหน่ง (ตำแหน่งของลูกค้า)", "phone": "เบอร์โทรลูกค้า", "details": "รายละเอียดงาน", "notes": "หมายเหตุ", "cancel": "ยกเลิก", "save": "บันทึก", "saving": "กำลังบันทึก…", "saveSuccess": "บันทึกการทำงานแล้ว", "editSuccess": "แก้ไขรายการแล้ว", "resubmitSuccess": "แก้ไขและส่งกลับเพื่อพิจารณาแล้ว", "cancelSuccess": "ยกเลิกรายการแล้ว", "approve": "อนุมัติ", "reject": "ไม่อนุมัติ", "requestInfo": "ขอข้อมูลเพิ่มเติม", "infoRequestTitle": "ผู้ตรวจสอบขอข้อมูลเพิ่มเติม", "infoRequestNoteLabel": "รายละเอียดที่ต้องแก้ไข", "requestInfoNote": "สิ่งที่ต้องการให้ผู้กรอกแก้ไข", "requestInfoConfirm": "ส่งคำขอข้อมูล", "requestInfoSuccess": "ส่งกลับให้ผู้กรอกแก้ไขแล้ว", "noteRequired": "กรุณาระบุรายละเอียดที่ต้องการ", "numberType": "เลขที่ / ประเภทการบันทึก", "submitter": "ผู้บันทึก", "history": "ประวัติ", "status": "สถานะ", "detailLabel": "รายละเอียด", "apply": "ใช้ตัวกรอง", "previous": "ก่อนหน้า", "next": "ถัดไป", "page": "หน้า", "perPage": "รายการ/หน้า"
+    },
     "dashboard": {
       "kicker": "แดชบอร์ด",
       "title": "ภาพรวมระบบ",
@@ -480,6 +483,7 @@
       "deactivateModule": "ปิดโมดูลและซ่อนเมนูจากทุกแผนก",
       "closeModuleDisplay": "ปิด",
       "moduleGroupGeneral": "ทั่วไป",
+      "moduleGroupSaleActivity": "บันทึกการทำงาน SALE",
       "moduleGroupProjects": "โครงการทั้งหมด",
       "moduleGroupDocuments": "จัดการเอกสาร",
       "moduleGroupSettings": "ตั้งค่า",
@@ -544,7 +548,11 @@
         "permissions": "สิทธิ์",
         "modules": "โมดูล",
         "companies": "บริษัท",
-        "activity_logs": "บันทึกกิจกรรม"
+        "activity_logs": "บันทึกกิจกรรม",
+        "sale_activity_create": "สร้างรายการ SALE",
+        "sale_activity_pending": "รออนุมัติ SALE",
+        "sale_activity_report": "รายงาน SALE",
+        "sale_activity": "บันทึกการทำงาน SALE"
       }
     },
     "settingsActivity": {
@@ -841,7 +849,11 @@
       "dashboard": "แดชบอร์ด",
       "projects": "โครงการทั้งหมด",
       "companies": "บริษัท",
-      "report": "รายงาน"
+      "report": "รายงาน",
+      "seleActivity": "บันทึกการทำงาน SALE",
+      "seleCreate": "สร้างรายการ",
+      "selePending": "รออนุมัติ",
+      "seleReport": "รายงาน"
     }
   },
   "topbar": {

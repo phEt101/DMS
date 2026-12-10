@@ -151,8 +151,8 @@
       "address": "Address",
       "project": "Project",
       "customerName": "Customer name",
-      "customerPosition": "Position",
-      "phone": "Phone number",
+      "customerPosition": "Position (customer's position)",
+      "phone": "Customer phone",
       "workDetails": "Work details",
       "remark": "Remark",
       "coordinates": "Coordinates",
@@ -190,7 +190,7 @@
       "company": "Company / customer you are visiting",
       "address": "Address of the work site, e.g. building, road, district",
       "workDetails": "Work to be done, e.g. client meeting, site survey",
-      "phone": "Contact number, e.g. 081-234-5678",
+      "phone": "Reachable customer phone",
       "inTime": "Correct arrival time, format 08:30"
     },
     "kindFieldHints": {
@@ -256,7 +256,10 @@
       "rejectionNote": "Reviewer note",
       "rejectionReason": "Reason for rejection",
       "rejectionReasonPrevious": "Reason for the previous rejection",
+      "requestInfoReason": "Additional information requested",
+      "requestInfoReasonPrevious": "Additional information requested in the previous round",
       "rejectionCount": "{n} rejection(s)",
+      "infoRequestCount": "Additional information requested {n} time(s)",
       "revisionNo": "Revision {n}",
       "resubmittedOn": "Resubmitted on {date}",
       "notResubmitted": "Not revised yet",
@@ -275,7 +278,9 @@
       "signSubmitter": "Sign as submitter",
       "signApproval": "Sign approval",
       "reject": "Reject",
+      "requestInfo": "Request more information",
       "cancel": "Cancel document",
+      "edit": "Edit details",
       "editLeaveDates": {
         "open": "Edit leave dates",
         "title": "Edit leave dates",
@@ -299,10 +304,13 @@
       "offsiteDescription": "Request permission to work off-site during the day",
       "validationChecking": "Validating form...",
       "signAndSend": "Sign and submit",
-      "resubmitTitle": "Edit and resubmit document",
-      "resubmitInstructions": "Update the details based on the reviewer note, then sign to resubmit the same document.",
-      "resubmitNotice": "Editing document {no}. The changes are saved on this document and the earlier review history is preserved. Reattach any required medical certificate or supporting documents.",
-      "resubmitSubmit": "Resubmit revision",
+      "resubmitTitle": "Edit and submit a new request",
+      "resubmitInstructions": "Update the details based on the reviewer note, then sign to create a new request from the previous document.",
+      "resubmitNotice": "Creating a new request from document {no}. The previous document remains rejected as history. Reattach any required medical certificate or supporting documents.",
+      "resubmitSubmit": "Submit new request",
+      "editTitle": "Edit request",
+      "editInstructions": "Update the request details and save them to the same document",
+      "editSave": "Save changes",
       "afterSign": "After signing, the document will be sent to",
       "manager": "the department manager",
       "hr": "HR",
@@ -605,6 +613,14 @@
       "cancel": "Cancel",
       "confirm": "Confirm rejection"
     },
+    "requestInfo": {
+      "title": "Request more information",
+      "reasonLabel": "What the submitter must clarify",
+      "placeholder": "Describe the information or changes needed",
+      "required": "Please describe what is needed",
+      "cancel": "Cancel",
+      "confirm": "Request information"
+    },
     "sampleNotifications": {
       "1": {
         "title": "Veera's OT request is awaiting review",
@@ -632,7 +648,8 @@
       "cancelledToast": "Document cancelled",
       "downloadCertificate": "View medical certificate",
       "rejectedToast": "document rejected",
-      "resubmittedToast": "Same document resubmitted with the revision",
+      "requestInfoToast": "More information requested",
+      "resubmittedToast": "New request submitted from the previous document",
       "forwardedToast": "forwarded to HR",
       "approvedToast": "document approved",
       "submittedToast": "signed and submitted",
@@ -690,7 +707,7 @@
       "addressRequired": "Enter an address",
       "workDetailsRequired": "Enter work details",
       "phoneRequired": "Enter a phone number",
-      "phoneInvalid": "Enter a valid phone number",
+      "phoneInvalid": "Invalid phone number format",
       "destinationRequired": "Enter a destination",
       "purposeRequired": "Enter a purpose"
     }

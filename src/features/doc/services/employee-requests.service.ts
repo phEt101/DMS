@@ -23,10 +23,11 @@ const body = (data: unknown): RequestInit => ({ method: 'POST', body: JSON.strin
 
 // ---------- types ----------
 export type ApiListRow = {
-  id: number; requestNo: string; kind: DocKind; status: Status | 'cancelled'
+  id: number; requestNo: string; kind: DocKind; status: Status | 'cancelled'; recordVersion: number
   days: number | null; reason: string | null; rejectionNote: string | null; rejectedStage: 'manager' | 'executive' | 'hr' | null
+  infoRequestStage?: 'manager' | 'executive' | 'hr' | null; infoRequestNote?: string | null; infoRequestedAt?: string | null
   submittedAt: string; startDate: string | null; endDate: string | null
-  revisionNo?: number; rejectionCount?: number; resubmittedAt?: string | null; lastRejectedAt?: string | null
+  revisionNo?: number; rejectionCount?: number; infoRequestCount?: number; resubmittedAt?: string | null; lastRejectedAt?: string | null
   employeeUserId: number; employeeName: string; departmentName: string | null; medicalCertificateAvailable?: boolean
   resubmittedFromRequestNo?: string | null
   employeeAvatarUrl?: string | null
@@ -40,11 +41,14 @@ export type ApiListRow = {
   submitterAvatarUrl?: string | null
 }
 export type ApiSignature = { stage: 'submitter' | 'manager' | 'executive' | 'hr'; action: string; signerName: string; signatureImage: string | null; note: string | null; signedAt: string; signerAvatarUrl?: string | null }
-export type ApiDetail = ApiListRow & { detail: Record<string, unknown> | null; signatures: ApiSignature[]; canApprove: boolean; canCancel: boolean; canViewMedicalCertificate: boolean; canEditLeaveDates?: boolean; editLogs?: ApiEditLog[]; reviewHistory?: ApiReviewRound[]; flow?: { stages: Array<'manager' | 'executive' | 'hr'>; recordAfterStage: string | null } | null }
+export type ApiDetail = ApiListRow & { detail: Record<string, unknown> | null; signatures: ApiSignature[]; canApprove: boolean; canCancel: boolean; canEdit?: boolean; canViewMedicalCertificate: boolean; canEditLeaveDates?: boolean; editLogs?: ApiEditLog[]; reviewHistory?: ApiReviewRound[]; flow?: { stages: Array<'manager' | 'executive' | 'hr'>; recordAfterStage: string | null } | null }
 export type ApiEditLog = { oldStartDate: string | null; oldEndDate: string | null; oldDays: number | null; newStartDate: string | null; newEndDate: string | null; newDays: number | null; note: string | null; editedAt: string; editorName: string | null }
 /** รอบการพิจารณาที่ปิดไปแล้ว (ถูกไม่อนุมัติ) ก่อนยื่นแก้ไขเอกสารฉบับเดิม */
 export type ApiReviewRound = {
   roundNo: number
+  closeAction?: 'rejected' | 'requested_info'
+  requestedStage?: 'manager' | 'executive' | 'hr' | null
+  requestInfoNote?: string | null
   rejectedStage: 'manager' | 'executive' | 'hr' | null
   rejectionNote: string | null
   submittedAt: string | null
@@ -99,15 +103,18 @@ export const resubmitRequest = (id: number, data: { kind: DocKind; values: FormV
   supportingDocuments.forEach((file) => form.append('supportingDocuments', file))
   return call<{ id: number; requestNo: string; status: Status; revisionNo: number }>(`/${id}/resubmit`, { method: 'POST', body: form })
 }
+// แก้ไขข้อมูลคำขอเดิมระหว่างรอผู้จัดการ โดยไม่สร้างเลขที่เอกสารใหม่และไม่เปิดรอบพิจารณาใหม่
+export const updateRequest = (id: number, data: { kind: DocKind; values: FormValues; recordVersion: number }) =>
+  call<{ id: number; requestNo: string; status: Status; recordVersion: number }>(`/${id}/edit`, { method: 'PUT', body: JSON.stringify({ kind: data.kind, values: apiValues(data.values), recordVersion: data.recordVersion }) })
 export const medicalCertificateUrl = (id: number, preview = false) => apiUrlWithManagementCompany(`${BASE}/${id}/medical-certificate${preview ? '?preview=1' : ''}`)
 export const supportingDocumentUrl = (id: number, attachmentId: number) => apiUrlWithManagementCompany(`${BASE}/${id}/supporting-documents/${attachmentId}`)
-export const approveRequest = (id: number, data: { signature?: string; rememberSignature?: boolean }) => call<{ id: number; status: Status }>(`/${id}/approve`, body(data))
-export const decideRequest = (id: number, action: 'approve' | 'reject', data: { signature: string; rememberSignature?: boolean; note?: string }) => call<{ id: number; status: Status }>(`/${id}/${action}`, body(data))
-export const rejectRequest = (id: number, note: string) => call<{ id: number; status: Status }>(`/${id}/reject`, body({ note }))
-export const cancelRequest = (id: number) => call<{ id: number; status: 'cancelled' }>(`/${id}/cancel`, { method: 'POST' })
+export const approveRequest = (id: number, data: { signature?: string; rememberSignature?: boolean; recordVersion: number }) => call<{ id: number; status: Status; recordVersion: number }>(`/${id}/approve`, body(data))
+export const decideRequest = (id: number, action: 'approve' | 'reject', data: { signature: string; rememberSignature?: boolean; note?: string; recordVersion: number }) => call<{ id: number; status: Status; recordVersion: number }>(`/${id}/${action}`, body(data))
+export const rejectRequest = (id: number, note: string, recordVersion: number) => call<{ id: number; status: Status; recordVersion: number }>(`/${id}/reject`, body({ note, recordVersion }))
+export const cancelRequest = (id: number, recordVersion: number) => call<{ id: number; status: 'cancelled'; recordVersion: number }>(`/${id}/cancel`, body({ recordVersion }))
 // HR แก้ไขวันลา (เช่น เลื่อนวันพักร้อนที่ยื่นไว้แล้วไปเป็นวันใหม่ภายหลัง)
-export const updateLeaveDates = (id: number, data: { from: string; to: string; note?: string }) =>
-  call<{ id: number; from: string; to: string; days: number }>(`/${id}/leave-dates`, { method: 'PUT', body: JSON.stringify(data) })
+export const updateLeaveDates = (id: number, data: { from: string; to: string; note?: string; recordVersion: number }) =>
+  call<{ id: number; from: string; to: string; days: number; recordVersion: number }>(`/${id}/leave-dates`, { method: 'PUT', body: JSON.stringify(data) })
 export const validateRequestDryRun = (kind: DocKind, values: FormValues) => call<{ checks: ApiCheck[] }>('/validate', body({ kind, values: apiValues(values) }))
 export const listNotifications = (companyId?: number) => call<ApiNotification[]>('/notifications', {}, companyId)
 export const markNotificationsRead = (id?: number, companyId?: number) => call<void>('/notifications/read', body(id === undefined ? {} : { id }), companyId)
@@ -180,11 +187,12 @@ export function mapListRow(row: ApiListRow, t: MapperText): MockDocument {
   const range = row.startDate && row.endDate && row.startDate !== row.endDate ? `${fmt(row.startDate)} – ${fmt(row.endDate)}` : fmt(row.startDate)
   const extra = row.kind === 'ot' ? row.otTask : row.place ?? row.reason
   return {
-    id: row.id, no: row.requestNo, kind: row.kind, title, summary: [range, extra].filter(Boolean).join(' · '),
+    id: row.id, no: row.requestNo, kind: row.kind, title, summary: [range, extra].filter(Boolean).join(' · '), recordVersion: Number(row.recordVersion ?? 1),
     employeeUserId: Number(row.employeeUserId),
     resubmittedFromRequestNo: row.resubmittedFromRequestNo ?? null,
     revisionNo: Number(row.revisionNo ?? 0),
     rejectionCount: Number(row.rejectionCount ?? 0),
+    infoRequestCount: Number(row.infoRequestCount ?? 0),
     resubmittedAt: row.resubmittedAt ?? null,
     lastRejectedAt: row.lastRejectedAt ?? null,
     medicalCertificateAvailable: row.medicalCertificateAvailable,
@@ -192,7 +200,8 @@ export function mapListRow(row: ApiListRow, t: MapperText): MockDocument {
     employeeAvatarUrl: row.employeeAvatarUrl ?? undefined,
     status: row.status as Status, leaveType: (row.leaveType ?? undefined) as MockDocument['leaveType'],
     from: row.startDate ?? undefined, to: row.endDate ?? undefined, days: row.days ?? undefined,
-    reason: row.reason ?? undefined, note: row.rejectionNote ?? undefined, rejectedBy: row.rejectedStage ?? undefined,
+    reason: row.reason ?? undefined, note: row.rejectionNote ?? row.infoRequestNote ?? undefined, rejectedBy: row.rejectedStage ?? undefined,
+    infoRequestStage: row.infoRequestStage ?? null, infoRequestNote: row.infoRequestNote ?? null, infoRequestedAt: row.infoRequestedAt ?? null,
     mgrSignerName: row.mgrSignerName ?? undefined, mgrSignedAt: row.mgrSignedAt ?? undefined,
     mgrSignerAvatarUrl: row.mgrSignerAvatarUrl ?? undefined,
     execSignerName: row.execSignerName ?? undefined, execSignedAt: row.execSignedAt ?? undefined,
@@ -227,7 +236,7 @@ export function mapDetail(row: ApiDetail, t: MapperText): MockDocument {
     workDetails: s(d.workDetails), remark: s(d.remark),
   }
   const signatures: NonNullable<MockDocument['signatures']> = {}
-  const displayedActions = ['approved', 'rejected', 'submitted']
+  const displayedActions = ['approved', 'rejected', 'requested_info', 'submitted']
   for (const sig of row.signatures) {
     // เก็บผู้ปฏิเสธไว้แสดงในขั้นตอนและรูปผู้เกี่ยวข้อง แม้ไม่มีภาพลายเซ็น
     if (displayedActions.includes(sig.action)) signatures[STAGE[sig.stage]] = { image: sig.signatureImage ?? '', name: sig.signerName, date: bangkokDate(sig.signedAt), avatarUrl: sig.signerAvatarUrl ?? null }

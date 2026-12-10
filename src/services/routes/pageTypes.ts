@@ -4,6 +4,9 @@ export type PageKey =
   | 'projects-cm'
   | 'projects-cm-create'
   | 'survey'
+  | 'sele-activity'
+  | 'sele-activity-create'
+  | 'sele-activity-pending'
   | 'documents'
   | 'documents-all'
   | 'documents-pending'
@@ -27,5 +30,9 @@ export type PageKey =
   | 'settings-sessions'
 
 export const pageKeys: PageKey[] = [
-  'dashboard','projects','projects-cm','projects-cm-create','survey','documents','documents-all','documents-pending','documents-ledger','documents-calendar','report','documents-employees','documents-policy','documents-flow-rules','documents-notifications','documents-payslips','announcements','settings-user','settings-user-access','settings-roles','settings-departments','settings-permissions','settings-modules','settings-companies','settings-activity','settings-sessions'
+  'dashboard','projects','projects-cm','projects-cm-create','survey',
+  'sele-activity','sele-activity-create','sele-activity-pending',
+  'documents','documents-all','documents-pending','documents-ledger','documents-calendar',
+  'report','documents-employees','documents-policy','documents-flow-rules','documents-notifications','documents-payslips','announcements',
+  'settings-user','settings-user-access','settings-roles','settings-departments','settings-permissions','settings-modules','settings-companies','settings-activity','settings-sessions'
 ]

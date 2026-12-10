@@ -55,6 +55,9 @@
     "switchLanguage": "Switch to Thai"
   },
   "features": {
+    "seleActivity": {
+      "general": "General", "create": "Create records", "createSub": "Create and track work records", "report": "SALE Work Records", "weekly": "Weekly Sale Report", "add": "+ Add record", "search": "Search records or employees", "filter": "Filter", "all": "All", "employee": "Employee", "from": "From date", "to": "To date", "records": "records", "loading": "Loading…", "empty": "No records found", "detail": "Work record", "statusDraft": "Draft", "statusPendingManager": "Waiting for manager", "statusPendingHr": "Waiting for HR", "statusPendingExecutive": "Waiting for executive", "statusApproved": "Approved", "statusRejected": "Rejected", "statusCancelled": "Cancelled", "changeType": "Change record type", "internal": "In-company work record", "outside": "Off-site work record", "outsideHint": "Submit work performed outside the company", "internalHint": "Record work performed inside the company", "modalTitle": "Create request", "modalIntro": "Select work record type", "date": "Date", "start": "Start time", "end": "End time", "company": "Company / department", "project": "Project / task", "customerName": "Customer name", "position": "Position (customer's position)", "phone": "Customer phone", "details": "Work details", "notes": "Notes", "cancel": "Cancel", "save": "Save", "saving": "Saving…", "saveSuccess": "Work record saved", "editSuccess": "Work record updated", "resubmitSuccess": "Updated and resubmitted for review", "cancelSuccess": "Work record cancelled", "approve": "Approve", "reject": "Reject", "requestInfo": "Request more information", "infoRequestTitle": "Reviewer requested more information", "infoRequestNoteLabel": "Details to update", "requestInfoNote": "What the submitter needs to fix", "requestInfoConfirm": "Request information", "requestInfoSuccess": "Sent back for submitter changes", "noteRequired": "Please describe what is needed", "numberType": "No. / record type", "submitter": "Recorded by", "history": "History", "status": "Status", "detailLabel": "Details", "apply": "Apply filters", "previous": "Previous", "next": "Next", "page": "Page", "perPage": "records/page"
+    },
     "dashboard": {
       "kicker": "Dashboard",
       "title": "System overview",
@@ -481,6 +484,7 @@
       "deactivateModule": "Disable the module and hide its menu from all departments",
       "closeModuleDisplay": "Close",
       "moduleGroupGeneral": "General",
+      "moduleGroupSaleActivity": "SALE work records",
       "moduleGroupProjects": "Projects",
       "moduleGroupDocuments": "Document management",
       "moduleGroupSettings": "Settings",
@@ -545,7 +549,11 @@
         "permissions": "Permissions",
         "modules": "Modules",
         "companies": "Companies",
-        "activity_logs": "Activity log"
+        "activity_logs": "Activity log",
+        "sale_activity_create": "Create SALE record",
+        "sale_activity_pending": "SALE approval queue",
+        "sale_activity_report": "SALE reports",
+        "sale_activity": "SALE activity log"
       }
     },
     "settingsActivity": {
@@ -842,7 +850,11 @@
       "dashboard": "Dashboard",
       "projects": "All Projects",
       "report": "Report",
-      "companies": "Companies"
+      "companies": "Companies",
+      "seleActivity": "SALE Work Records",
+      "seleCreate": "Create record",
+      "selePending": "Pending approval",
+      "seleReport": "Report"
     }
   },
   "topbar": {

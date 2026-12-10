@@ -44,6 +44,9 @@ type SidebarItem =
   | "dashboard"
   | "projects"
   | "projects-cm"
+  | "sele-activity"
+  | "sele-activity-create"
+  | "sele-activity-pending"
   | "documents"
   | "documents-all"
   | "documents-pending"
@@ -115,6 +118,7 @@ export default function Sidebar({
   const documentNavTranslations = sidebarTranslations.items.documentViews;
   const companyName = user?.company?.name || "Boswell";
   const [documentsOpen, setDocumentsOpen] = useState(true);
+  const [seleOpen, setSeleOpen] = useState(true);
   const [collapsedFlyout, setCollapsedFlyout] = useState<"projects" | "documents" | "settings" | null>(null);
   const [flyoutTop, setFlyoutTop] = useState(8);
   const projectsToggleRef = useRef<HTMLButtonElement>(null);
@@ -222,6 +226,7 @@ export default function Sidebar({
     setProjectsOpen(group === "projects");
     setDocumentsOpen(group === "documents");
     setSettingsOpen(group === "settings" || activeItem === "announcements");
+    if (activeItem.startsWith("sele-")) setSeleOpen(true);
     setCollapsedFlyout(group);
     if (group && collapsed) {
       const anchor = group === "projects" ? projectsToggleRef.current : group === "documents" ? documentsToggleRef.current : settingsToggleRef.current;
@@ -504,6 +509,26 @@ if (item.key === "documents") {
               </button>
             );
           })}
+          {user && (canViewModule(user, "sale_activity_create") || canViewModule(user, "sale_activity_pending") || canViewModule(user, "sale_activity_report")) && <div className="nav-group">
+            {(() => {
+              const role = user.role.name.trim().toLowerCase();
+              const canReviewSele = canViewModule(user, "sale_activity_pending") && (role === 'admin'
+                || (role === 'manager' && user.department === 'Sales Div.')
+                || user.department === 'Deputy Managing Director');
+              const canCreateSele = canViewModule(user, "sale_activity_create");
+              const canReportSele = canViewModule(user, "sale_activity_report");
+              return <>
+            <button className={`nav-item nav-button ${['sele-activity', 'sele-activity-create', 'sele-activity-pending'].includes(activeItem) ? 'has-active-child' : ''}`} onClick={() => setSeleOpen(open => !open)} aria-expanded={seleOpen}>
+              <FaWaveSquare className="nav-icon" size={17} aria-hidden="true" /><span>{sidebarTranslations.items.seleActivity}</span><i className={seleOpen ? 'is-rotated' : ''}>⌄</i>
+            </button>
+            {seleOpen && <div className="subnav">
+              {canCreateSele && <button className={`nav-item nav-button ${activeItem === 'sele-activity-create' ? 'is-active' : ''}`} onClick={() => onNavigate?.('sele-activity-create')}><span>{sidebarTranslations.items.seleCreate}</span></button>}
+              {canReviewSele && <button className={`nav-item nav-button ${activeItem === 'sele-activity-pending' ? 'is-active' : ''}`} onClick={() => onNavigate?.('sele-activity-pending')}><span>{sidebarTranslations.items.selePending}</span></button>}
+              {canReportSele && <button className={`nav-item nav-button ${activeItem === 'sele-activity' ? 'is-active' : ''}`} onClick={() => onNavigate?.('sele-activity')}><span>{sidebarTranslations.items.seleReport}</span></button>}
+            </div>}
+              </>;
+            })()}
+          </div>}
           {hasSettingsItems && <div className="nav-divider" />}
           {hasSettingsItems && <div className="settings-group">
             <button

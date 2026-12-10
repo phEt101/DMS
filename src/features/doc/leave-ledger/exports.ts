@@ -39,7 +39,8 @@ const rowsForExport = (person: LedgerPerson, entries: LedgerEntry[], hoursPerDay
     const entry = rows[index]
     const managerStatus = entry?.mgrSignerName ?? entry?.execSignerName
       ?? (entry?.status === 'pending_mgr' ? copy.statuses.pending_mgr
-        : entry?.status === 'pending_exec' ? copy.statuses.pending_exec : '')
+        : entry?.status === 'pending_exec' ? copy.statuses.pending_exec
+          : '')
     const hrStatus = entry?.hrSignerName
       ?? (entry?.status === 'pending_hr' ? copy.statuses.pending_hr : '')
     return [

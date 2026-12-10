@@ -25,6 +25,7 @@ export default function DocRejectModal({ open, title, subtitle, submitting = fal
   if (!open) return null
   const trimmed = note.trim()
   const invalid = touched && !trimmed
+  const copy = c.reject
 
   const submit = () => {
     setTouched(true)
@@ -37,31 +38,32 @@ export default function DocRejectModal({ open, title, subtitle, submitting = fal
       <section className="documents-modal documents-reject-modal" role="dialog" aria-modal="true" aria-labelledby="reject-modal-title">
         <div className="documents-modal-head">
           <div>
-            <h2 id="reject-modal-title">{c.reject?.title ?? 'ไม่อนุมัติเอกสาร'}</h2>
+            <h2 id="reject-modal-title">{copy?.title ?? 'ไม่อนุมัติเอกสาร'}</h2>
             <p>{title}{subtitle ? ` · ${subtitle}` : ''}</p>
           </div>
           <button type="button" aria-label={c.detail.close} onClick={onClose} disabled={submitting}>×</button>
         </div>
 
-        <label className="dms-form-field dms-form-field--full">
-          <span className="dms-form-label">{c.reject?.reasonLabel ?? 'เหตุผลที่ไม่อนุมัติ'} *</span>
+        <label className="dms-form-field dms-form-field--full documents-review-note-field">
+          <span className="dms-form-label">{copy?.reasonLabel ?? 'เหตุผลที่ไม่อนุมัติ'} <em className="documents-required-mark">*</em></span>
           <textarea
+            className="documents-review-note-input"
             ref={inputRef}
             rows={4}
             value={note}
             maxLength={500}
-            placeholder={c.reject?.placeholder ?? 'ระบุเหตุผลเพื่อให้ผู้ยื่นทราบ'}
+            placeholder={copy?.placeholder ?? 'ระบุเหตุผลเพื่อให้ผู้ยื่นทราบ'}
             onChange={(event) => setNote(event.target.value)}
             onBlur={() => setTouched(true)}
             aria-invalid={invalid}
           />
-          {invalid && <small role="alert" style={{ color: '#b91c1c' }}>{c.reject?.required ?? 'กรุณากรอกเหตุผล'}</small>}
+          {invalid && <small role="alert" style={{ color: '#b91c1c' }}>{copy?.required ?? 'กรุณากรอกเหตุผล'}</small>}
         </label>
 
         <div className="documents-signature-actions">
-          <button type="button" onClick={onClose} disabled={submitting}>{c.reject?.cancel ?? 'ยกเลิก'}</button>
+          <button type="button" onClick={onClose} disabled={submitting}>{copy?.cancel ?? 'ยกเลิก'}</button>
           <button type="button" className="documents-reject" onClick={submit} disabled={submitting}>
-            {c.reject?.confirm ?? 'ยืนยันไม่อนุมัติ'}
+            {copy?.confirm ?? 'ยืนยันไม่อนุมัติ'}
           </button>
         </div>
       </section>

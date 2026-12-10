@@ -211,3 +211,31 @@
     flex-direction: column;
   }
 }
+
+/* Footer รายละเอียดเอกสาร: ป้องกัน flex-wrap ถูกตัดใต้ขอบโมดัลบนมือถือ */
+@media (max-width: 640px) {
+  .documents-detail-footer {
+    flex: 0 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .documents-detail-footer > button {
+    min-width: 0;
+    margin-top: 0;
+    padding: 0 10px;
+    white-space: nowrap;
+  }
+
+  .documents-detail-footer .documents-detail-cancel {
+    flex: 1 1 100%;
+    margin: 0;
+  }
+
+  .documents-detail-footer .documents-detail-reject,
+  .documents-detail-footer .documents-detail-approve {
+    flex: 1 1 0;
+  }
+}

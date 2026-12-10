@@ -51,15 +51,10 @@ export default function DocAllDocumentsList({
   }
 
   const historyCell = (doc: MockDocument) => {
-    const rejectionCount = doc.rejectionCount ?? (doc.note ? 1 : 0)
-    if (!rejectionCount) return <span className="documents-history-none">—</span>
+    const infoRequestCount = doc.infoRequestCount ?? 0
+    if (!infoRequestCount) return <span className="documents-history-none">—</span>
     return <>
-      <b className="documents-history-count">{String(c.detail.rejectionCount).replace('{n}', String(rejectionCount))}</b>
-      <small className="documents-history-detail">
-        {doc.resubmittedAt
-          ? String(c.detail.resubmittedOn).replace('{date}', dateText(String(doc.resubmittedAt).slice(0, 10)))
-          : c.detail.notResubmitted}
-      </small>
+      <b className="documents-history-count">{String(c.detail.infoRequestCount).replace('{n}', String(infoRequestCount))}</b>
     </>
   }
 
@@ -110,7 +105,7 @@ export default function DocAllDocumentsList({
                 <div className="dms-card-line">{doc.employee} · {doc.department}</div>
                 <div className="dms-card-line">{summary}</div>
                 <div className="documents-card-history">{historyCell(doc)}</div>
-                {status === 'rejected' && (
+                {doc.status === 'rejected' && doc.kind !== 'leave' && (
                   <button
                     type="button"
                     className="documents-edit-rejected"
@@ -186,7 +181,7 @@ export default function DocAllDocumentsList({
                 </td>
                 <td>
                   <div className="documents-history-cell">{historyCell(doc)}</div>
-                  {status === 'rejected' && (
+                  {doc.status === 'rejected' && doc.kind !== 'leave' && (
                     <button
                       type="button"
                       className="documents-edit-rejected"

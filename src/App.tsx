@@ -20,6 +20,9 @@ const pathByPage: Record<PageKey, string> = {
   'projects-cm': '/projects/cm',
   'projects-cm-create': '/projects/cm/create',
   survey: '/survey',
+  'sele-activity': '/sele/activity',
+  'sele-activity-create': '/sele/activity/create',
+  'sele-activity-pending': '/sele/activity/pending',
   report: '/documents/report',
   'settings-user': '/settings/users',
   'settings-user-access': '/settings/user-access',
@@ -49,6 +52,9 @@ const moduleByPage: Record<PageKey, string> = {
   'projects-cm': 'projects_cm',
   'projects-cm-create': 'projects_cm',
   survey: 'survey',
+  'sele-activity': 'sale_activity_report',
+  'sele-activity-create': 'sale_activity_create',
+  'sele-activity-pending': 'sale_activity_pending',
   report: 'report',
   'settings-user': 'users',
   'settings-user-access': 'users',
@@ -75,6 +81,11 @@ const moduleByPage: Record<PageKey, string> = {
 const pageOrder = Object.keys(pathByPage) as PageKey[]
 
 function canAccessPage(user: AuthUser, page: PageKey) {
+  if (page === 'sele-activity-pending') {
+    const role = user.role.name.trim().toLowerCase()
+    const department = user.department?.trim()
+    if (role !== 'admin' && !(role === 'manager' && department === 'Sales Div.') && department !== 'Deputy Managing Director') return false
+  }
   return canViewDepartmentModule(user, moduleByPage[page])
 }
 

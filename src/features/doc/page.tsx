@@ -25,7 +25,7 @@ import { hasPermission } from '../auth/permissions'
 import { listTaxCertificateNotifications, markTaxCertificateNotificationsRead } from './payslips/services/payslips.service'
 import {
   ApiError, approveRequest, cancelRequest, createRequest, getMySignature, getPolicy, getRequest,
-  listNotifications, listPeople, listPolicyYears, listRequests, mapDetail, mapListRow, markNotificationsRead, rejectRequest, resubmitRequest, savePolicy, formatIsoDate, toFormChecks, updateLeaveDates, validateRequestDryRun,
+  listNotifications, listPeople, listPolicyYears, listRequests, mapDetail, mapListRow, markNotificationsRead, rejectRequest, savePolicy, formatIsoDate, toFormChecks, updateLeaveDates, updateRequest, validateRequestDryRun,
   type ApiEditLog,
 } from './services/employee-requests.service'
 import DocLeaveDatesEditModal from './all-documents/components/doc-leave-dates-edit-modal'
@@ -47,18 +47,18 @@ const INITIAL_POLICY: MockPolicy = {
   spouseChildbirthMaxDays:15, spouseChildbirthWindowDays:90,
 }
 
-const KIND_INFO_DEFAULT: Record<DocKind, { title: string; description: string; icon: typeof FaFileLines; group: 'leave' | 'ot' | 'other' }> = {
+export const KIND_INFO_DEFAULT: Record<DocKind, { title: string; description: string; icon: typeof FaFileLines; group: 'leave' | 'ot' | 'other' }> = {
   leave: { title: 'ใบลา', description: 'ลาป่วย ลากิจ พักร้อน ลาคลอด และอื่น ๆ', icon: FaCalendarDays, group: 'leave' },
   ot: { title: 'ขอทำงานล่วงเวลา (OT)', description: 'ขออนุมัติวันและเวลาทำงานล่วงเวลา', icon: FaClock, group: 'ot' },
   timefix: { title: 'ขอแก้ไขเวลาเข้า–ออกงาน', description: 'แจ้งลืมสแกนหรือแก้ไขเวลาเข้างาน', icon: FaFileLines, group: 'other' },
   outing: { title: 'ขอออกนอกสถานที่', description: 'ขออนุญาตออกไปปฏิบัติงานระหว่างวัน', icon: FaLocationDot, group: 'other' },
 }
 const LEAVE_TYPES_DEFAULT: Record<string, string> = { personal:'ลากิจ', sick:'ลาป่วย', vacation:'ลาพักร้อน', emergency:'ลาพักร้อนฉุกเฉิน', unpaid:'ลากิจไม่รับค่าจ้าง', maternity:'ลาคลอด', childcare_after_maternity:'ลาต่อเนื่องเพื่อเลี้ยงดูบุตร', spouse_childbirth:'ลาช่วยเหลือคู่สมรสคลอดบุตร', ordain:'ลาบวช', compassionate_employee_family:'ลาเมตตาจิต', other:'ลาอื่น ๆ' }
-const FORM_FIELDS_DEFAULT: Record<DocKind, Array<{ key: string; label: string; type: 'text' | 'date' | 'time' | 'number' | 'textarea' | 'select' | 'checkbox'; options?: Record<string, string>; step?: number; wide?: boolean }>> = {
+export const FORM_FIELDS_DEFAULT: Record<DocKind, Array<{ key: string; label: string; type: 'text' | 'date' | 'time' | 'number' | 'textarea' | 'select' | 'checkbox'; options?: Record<string, string>; step?: number; wide?: boolean }>> = {
   leave:[{key:'leaveType',label:'ประเภทการลา',type:'select',options:LEAVE_TYPES_DEFAULT,wide:true},{key:'compassionateRelation',label:'กรณีลาเมตตาจิต',type:'select',options:{select_case:'— เลือกกรณี —',spouse:'คู่สมรส',child:'บุตร',employee_parent:'บิดาหรือมารดาของพนักงาน',spouse_parent:'บิดาหรือมารดาของคู่สมรส'},wide:true},{key:'childBirthDate',label:'วันคลอดบุตร',type:'date',wide:true},{key:'byHour',label:'ลาเป็นชั่วโมง (ระบุจำนวนชั่วโมงได้เลย · 1 วัน = 8 ชม.)',type:'checkbox',wide:true},{key:'from',label:'วันที่ลา',type:'date'},{key:'to',label:'ถึงวันที่',type:'date'},{key:'start',label:'เวลาเริ่มลา',type:'time'},{key:'end',label:'เวลาสิ้นสุดลา',type:'time'},{key:'hours',label:'จำนวนชั่วโมงที่ลา (ระบบคำนวณอัตโนมัติจากเวลาที่กรอก · 1 วัน = 8 ชม.)',type:'number',step:.5,wide:true},{key:'reason',label:'เหตุผลการลา',type:'textarea',wide:true}],
   ot:[{key:'dayType',label:'ประเภทวัน',type:'select',options:{weekday:'วันทำงานปกติ',weekend:'วันหยุดประจำสัปดาห์',holiday:'วันหยุดนักขัตฤกษ์'},wide:true},{key:'date',label:'วันที่ทำ OT',type:'date',wide:true},{key:'start',label:'เวลาเริ่ม',type:'time'},{key:'end',label:'เวลาสิ้นสุด',type:'time'},{key:'hours',label:'รวม (ชั่วโมง)',type:'number',step:.5,wide:true},{key:'task',label:'งาน / โครงการที่ทำ',type:'text',wide:true},{key:'reason',label:'เหตุผลที่ต้องทำ OT',type:'textarea',wide:true}],
   timefix:[{key:'date',label:'วันที่ต้องการแก้ไข',type:'date'},{key:'cause',label:'สาเหตุ',type:'select',options:{forgot:'ลืมสแกนนิ้ว',device:'เครื่องสแกนขัดข้อง',offsite:'ปฏิบัติงานนอกสถานที่',other:'อื่น ๆ'}},{key:'inTime',label:'เวลาเข้างานที่ถูกต้อง',type:'time'},{key:'outTime',label:'เวลาออกงานที่ถูกต้อง',type:'time'},{key:'reason',label:'รายละเอียด',type:'textarea',wide:true}],
-  outing:[{key:'from',label:'ตั้งแต่วันที่',type:'date'},{key:'to',label:'ถึงวันที่',type:'date'},{key:'outTime',label:'เวลาออก',type:'time'},{key:'backTime',label:'เวลากลับโดยประมาณ',type:'time'},{key:'company',label:'บริษัท',type:'text',wide:true},{key:'project',label:'โครงการ',type:'text',wide:true},{key:'customerName',label:'ชื่อลูกค้า',type:'text'},{key:'customerPosition',label:'ตำแหน่ง',type:'text'},{key:'phone',label:'เบอร์โทร',type:'text',wide:true},{key:'workDetails',label:'รายละเอียดงาน',type:'textarea',wide:true},{key:'remark',label:'หมายเหตุ',type:'textarea',   wide:true}],
+  outing:[{key:'from',label:'ตั้งแต่วันที่',type:'date'},{key:'to',label:'ถึงวันที่',type:'date'},{key:'outTime',label:'เวลาออก',type:'time'},{key:'backTime',label:'เวลากลับโดยประมาณ',type:'time'},{key:'company',label:'บริษัท',type:'text',wide:true},{key:'project',label:'โครงการ',type:'text',wide:true},{key:'customerName',label:'ชื่อลูกค้า',type:'text'},{key:'customerPosition',label:'ตำแหน่ง',type:'text'},{key:'phone',label:'เบอร์โทรลูกค้า',type:'text',wide:true},{key:'workDetails',label:'รายละเอียดงาน',type:'textarea',wide:true},{key:'remark',label:'หมายเหตุ',type:'textarea',   wide:true}],
   }
 
 const daysBetween = (from: string, to: string) => {
@@ -216,7 +216,7 @@ const validateSubmission = (kind: DocKind, values: FormValues, docs: MockDocumen
     values.hours = hours > 0 ? String(Math.round(hours*2)/2) : ''
   }
   if (kind === 'timefix') { add(Boolean(v('date') && v('date') < todayIso), msg('pastDate')); const ago = v('date') ? (today.getTime()-new Date(`${v('date')}T00:00:00`).getTime())/86400000 : Infinity; add(ago <= policy.fixDays, msg('fixLimit', { days: policy.fixDays })); add(Boolean(v('inTime') || v('outTime')), msg('timeRequired')); add(Boolean(v('reason')), msg('detailsRequired')) }
-  if (kind === 'outing') { add(Boolean(v('from') && v('to') && v('to') >= v('from')), msg('dateRange')); const outingAgo = v('from') ? (today.getTime()-new Date(`${v('from')}T00:00:00`).getTime())/86400000 : Infinity; add((Boolean(v('from')) && v('from') >= todayIso) || outingAgo <= policy.fixDays, msg('outingRange', { days: policy.fixDays })); add(timeMinutes(v('outTime')) >= 0, msg('outTimeRequired')); add(!v('backTime') || timeMinutes(v('backTime')) > timeMinutes(v('outTime')), msg('backAfterOut')); add(Boolean(v('company')), msg('companyRequired')); add(Boolean(v('project')), msg('projectRequired')); add(Boolean(v('customerName')), msg('customerNameRequired')); add(Boolean(v('address')), msg('addressRequired')); add(Boolean(v('workDetails')), msg('workDetailsRequired')); add(Boolean(v('phone')), msg('phoneRequired')); add(!v('phone') || (/^[0-9+()\s-]{8,50}$/.test(v('phone')) && v('phone').replace(/\D/g, '').length >= 8), msg('phoneInvalid')) }
+  if (kind === 'outing') { add(Boolean(v('from') && v('to') && v('to') >= v('from')), msg('dateRange')); const outingAgo = v('from') ? (today.getTime()-new Date(`${v('from')}T00:00:00`).getTime())/86400000 : Infinity; add((Boolean(v('from')) && v('from') >= todayIso) || outingAgo <= policy.fixDays, msg('outingRange', { days: policy.fixDays })); add(timeMinutes(v('outTime')) >= 0, msg('outTimeRequired')); add(!v('backTime') || timeMinutes(v('backTime')) > timeMinutes(v('outTime')), msg('backAfterOut')); add(Boolean(v('company')), msg('companyRequired')); add(Boolean(v('project')), msg('projectRequired')); add(Boolean(v('customerName')), msg('customerNameRequired')); add(Boolean(v('address')), msg('addressRequired')); add(Boolean(v('workDetails')), msg('workDetailsRequired')); add(Boolean(v('phone')), msg('phoneRequired')); add(!v('phone') || /^\d{1,10}$/.test(v('phone')), msg('phoneInvalid')) }
   return checks
 }
 
@@ -377,6 +377,8 @@ export default function DocumentPage({ translations, view = 'all', language = 't
   const [medicalCertificateFile, setMedicalCertificateFile] = useState<File | null>(() => restoredSubmissionFiles?.medicalCertificateFile ?? null)
   const [supportingDocumentFiles, setSupportingDocumentFiles] = useState<File[]>(() => restoredSubmissionFiles?.supportingDocumentFiles ?? [])
   const [pendingSubmission, setPendingSubmission] = useState<{ kind: DocKind; values: FormValues } | null>(null)
+  const [editingRequestId, setEditingRequestId] = useState<number | null>(null)
+  const [editingRecordVersion, setEditingRecordVersion] = useState<number | null>(null)
   const [resubmissionSource, setResubmissionSource] = useState<{ id: number; no: string; note?: string } | null>(() => restoredSubmissionDraft?.resubmissionSource ?? null)
   const [rejectTarget, setRejectTarget] = useState<MockDocument | null>(null)
   const [rejectSubmitting, setRejectSubmitting] = useState(false)
@@ -386,7 +388,7 @@ export default function DocumentPage({ translations, view = 'all', language = 't
   const [leaveDatesEditSubmitting, setLeaveDatesEditSubmitting] = useState(false)
   const [docsLoading, setDocsLoading] = useState(false)
   const [docsError, setDocsError] = useState('')
-  const [detail, setDetail] = useState<{ doc: MockDocument; canApprove: boolean; canCancel: boolean; canViewMedicalCertificate: boolean; canEditLeaveDates: boolean; editLogs: ApiEditLog[] } | null>(null)
+  const [detail, setDetail] = useState<{ doc: MockDocument; recordVersion: number; canApprove: boolean; canCancel: boolean; canEdit: boolean; canViewMedicalCertificate: boolean; canEditLeaveDates: boolean; editLogs: ApiEditLog[] } | null>(null)
   const [serverChecks, setServerChecks] = useState<FormCheck[]>([])
   const [validatingForm, setValidatingForm] = useState(false)
 
@@ -417,6 +419,7 @@ export default function DocumentPage({ translations, view = 'all', language = 't
   }, [policy, documents, employees, notifications, mockRole, emailEnabled, ledgerEmployeeId, savedSignature])
 
   const selectedDocument = USE_DB ? detail?.doc ?? null : documents.find((doc) => doc.id === selectedDocumentId) ?? null
+  const recordVersionFor = (doc: MockDocument | null | undefined) => Number(doc && detail?.doc.id === doc.id ? detail.recordVersion : doc?.recordVersion ?? 1)
   // โหมด DB: dialog ลายเซ็นเปิดเฉพาะเมื่อผู้ใช้กดปุ่มเซ็นเอง (signingDocumentId ตั้งเอง) ไม่ fallback ไป detail — ไม่งั้น dialog จะเด้งทับ popup รายละเอียด
   const signingDocument = signingDocumentId === null ? null : documents.find((doc) => doc.id === signingDocumentId) ?? detail?.doc ?? null
   const detailValues = selectedDocument?.formData ?? {}
@@ -445,7 +448,7 @@ export default function DocumentPage({ translations, view = 'all', language = 't
   const outingPhone = String(formValues.phone ?? '').trim()
   const outingPhoneCheck: FormCheck[] = selectedKind === 'outing' && outingPhone
     ? [{
-      ok: /^[0-9+()\s-]{8,50}$/.test(outingPhone) && outingPhone.replace(/\D/g, '').length >= 8,
+      ok: /^\d{8,10}$/.test(outingPhone),
       message: String(copy.validation.phoneInvalid ?? 'phoneInvalid'),
       key: 'phoneInvalid',
     }]
@@ -509,7 +512,7 @@ export default function DocumentPage({ translations, view = 'all', language = 't
       void reload()
       if (selectedDocumentId !== null) {
         // รายละเอียดที่เปิดค้างไว้ก็อัปเดตตาม (สถานะเปลี่ยน เช่น ถูกอนุมัติแล้ว ต้องเห็นทันที)
-        getRequest(selectedDocumentId).then((row) => setDetail({ doc: mapDetail(row, mapperText), canApprove: row.canApprove, canCancel: row.canCancel, canViewMedicalCertificate: row.canViewMedicalCertificate, canEditLeaveDates: Boolean(row.canEditLeaveDates), editLogs: row.editLogs ?? [] })).catch(() => {})
+        getRequest(selectedDocumentId).then((row) => setDetail({ doc: mapDetail(row, mapperText), recordVersion: Number(row.recordVersion ?? 1), canApprove: row.canApprove, canCancel: row.canCancel, canEdit: Boolean(row.canEdit), canViewMedicalCertificate: row.canViewMedicalCertificate, canEditLeaveDates: Boolean(row.canEditLeaveDates), editLogs: row.editLogs ?? [] })).catch(() => {})
       }
     }
     window.addEventListener('dms:doc-data-changed', refreshQuietly)
@@ -540,7 +543,9 @@ export default function DocumentPage({ translations, view = 'all', language = 't
         // แสดงสถานะเป็นข้อความที่อ่านได้ เช่น "ยกเลิกแล้ว" / "รอผู้จัดการแผนก" (ไม่แสดง enum ดิบ)
         body: row.event === 'leave_dates_edited'
           ? copy.notifications.leaveDatesEdited ?? 'HR แก้ไขวันลาของคุณแล้ว'
-          : [row.reason ?? row.otTask ?? row.place ?? '', copy.statuses[row.status as keyof typeof copy.statuses] ?? row.status].filter(Boolean).join(' · '),
+          : row.event === 'requested_info'
+            ? [copy.detail.requestInfoReason ?? 'ข้อมูลที่ผู้พิจารณาขอเพิ่มเติม', row.infoRequestNote ?? '', copy.statuses[row.status as keyof typeof copy.statuses] ?? row.status].filter(Boolean).join(' · ')
+            : [row.reason ?? row.otTask ?? row.place ?? '', copy.statuses[row.status as keyof typeof copy.statuses] ?? row.status].filter(Boolean).join(' · '),
         date: row.createdAt,
         read: row.isRead,
         documentId: row.id,
@@ -606,6 +611,34 @@ export default function DocumentPage({ translations, view = 'all', language = 't
   // เพื่อให้ badge (sidebar / topbar) รีเฟรชทันทีโดยไม่ต้องรอ polling
   const notifyDocChanged = useCallback(() => window.dispatchEvent(new Event('dms:doc-data-changed')), [])
 
+  // เมื่อคำขอถูกแก้ไขจากอีกหน้าต่างระหว่างที่ผู้ใช้กำลังดำเนินการ
+  // ปิดข้อมูลชุดเก่า โหลดรายการใหม่ แล้วให้ผู้ใช้เปิดรายละเอียดล่าสุดเอง
+  const isStaleMutation = (error: unknown) => error instanceof ApiError
+    && (error.status === 409 && error.message.includes('โหลดข้อมูลล่าสุด')
+      || error.status === 400 && error.message.startsWith('ข้อมูลคำขอล้าสมัย'))
+  const reloadAfterStaleMutation = useCallback(async () => {
+    setSelectedDocumentId(null)
+    setDetail(null)
+    setSigningDocumentId(null)
+    setRejectTarget(null)
+    setCancelTargetId(null)
+    setLeaveDatesEditOpen(false)
+    setFormOpen(false)
+    setEditingRequestId(null)
+    setEditingRecordVersion(null)
+    setPendingSubmission(null)
+    setSelectedKind('')
+    setFormValues({})
+    setMedicalCertificateFile(null)
+    setSupportingDocumentFiles([])
+    setResubmissionSource(null)
+    await reload()
+    notifyDocChanged()
+    showToast(language === 'th'
+      ? 'ข้อมูลคำขอถูกแก้ไขแล้ว โหลดข้อมูลล่าสุดเรียบร้อย กรุณาเปิดดูใหม่'
+      : 'This request was updated. The latest data was loaded; please reopen it.', 'error')
+  }, [language, notifyDocChanged, reload, showToast])
+
   // นโยบาย + ลายเซ็นที่จดจำไว้ + รายชื่อพนักงาน (ledger)
   useEffect(() => {
     if (!USE_DB) return
@@ -626,7 +659,7 @@ export default function DocumentPage({ translations, view = 'all', language = 't
     if (selectedDocumentId === null) { setDetail(null); return }
     let cancelled = false
     getRequest(selectedDocumentId)
-      .then((row) => { if (!cancelled) setDetail({ doc: mapDetail(row, mapperText), canApprove: row.canApprove, canCancel: row.canCancel, canViewMedicalCertificate: row.canViewMedicalCertificate, canEditLeaveDates: Boolean(row.canEditLeaveDates), editLogs: row.editLogs ?? [] }) })
+      .then((row) => { if (!cancelled) setDetail({ doc: mapDetail(row, mapperText), recordVersion: Number(row.recordVersion ?? 1), canApprove: row.canApprove, canCancel: row.canCancel, canEdit: Boolean(row.canEdit), canViewMedicalCertificate: row.canViewMedicalCertificate, canEditLeaveDates: Boolean(row.canEditLeaveDates), editLogs: row.editLogs ?? [] }) })
       .catch((error) => { if (!cancelled) { showToast(errorText(error), 'error'); setSelectedDocumentId(null) } })
     return () => { cancelled = true }
   }, [selectedDocumentId, mapperText, errorText, showToast])
@@ -786,7 +819,7 @@ export default function DocumentPage({ translations, view = 'all', language = 't
     return () => { cancelled = true }
   }, [view, user?.company?.id, copy.employees.loadError])
 
-  const submitMock = (event: FormEvent<HTMLFormElement>) => {
+  const submitMock = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!selectedKind) return
     if (USE_DB) {
@@ -796,6 +829,22 @@ export default function DocumentPage({ translations, view = 'all', language = 't
       const checks = validateSubmission(selectedKind, { ...formValues }, documents, submitter, policy, copy)
       if (checks.some((check) => !check.ok)) return
     }
+    if (USE_DB && editingRequestId !== null) {
+      const requestId = editingRequestId
+      try {
+        await updateRequest(requestId, { kind: selectedKind, values: { ...formValues }, recordVersion: editingRecordVersion ?? detail?.recordVersion ?? 1 })
+        setEditingRequestId(null); setEditingRecordVersion(null)
+        setFormOpen(false); setSelectedKind(''); setFormValues({}); setMedicalCertificateFile(null); setSupportingDocumentFiles([])
+        await reload()
+        setSelectedDocumentId(requestId)
+        showToast(copy.messages.updatedToast ?? 'บันทึกการแก้ไขแล้ว', 'success')
+        notifyDocChanged()
+      } catch (error) {
+        if (isStaleMutation(error)) await reloadAfterStaleMutation()
+        else showToast(errorText(error), 'error')
+      }
+      return
+    }
     setPendingSubmission({ kind:selectedKind, values:{ ...formValues } })
     setSignatureImage(savedSignature)
     setFormOpen(false)
@@ -803,12 +852,29 @@ export default function DocumentPage({ translations, view = 'all', language = 't
 
   const resubmitRejectedDocument = () => {
     if (!selectedDocument || !detail || !canSubmitDocuments
+      || selectedDocument.kind === 'leave'
       || selectedDocument.employeeUserId !== user?.id || selectedDocument.status !== 'rejected') return
+    setEditingRequestId(null)
+    setEditingRecordVersion(null)
     setSelectedKind(selectedDocument.kind)
     setFormValues({ ...detailValues })
     setMedicalCertificateFile(null)
     setSupportingDocumentFiles([])
     setResubmissionSource({ id: selectedDocument.id, no: selectedDocument.no, note: selectedDocument.note })
+    setDetail(null)
+    setSelectedDocumentId(null)
+    setFormOpen(true)
+  }
+
+  const editPendingDocument = () => {
+    if (!selectedDocument || !detail?.canEdit || selectedDocument.employeeUserId !== user?.id) return
+    setEditingRequestId(selectedDocument.id)
+    setEditingRecordVersion(detail.recordVersion)
+    setSelectedKind(selectedDocument.kind)
+    setFormValues({ ...detailValues })
+    setMedicalCertificateFile(null)
+    setSupportingDocumentFiles([])
+    setResubmissionSource(null)
     setDetail(null)
     setSelectedDocumentId(null)
     setFormOpen(true)
@@ -914,7 +980,7 @@ export default function DocumentPage({ translations, view = 'all', language = 't
     setSupportingDocumentFiles((current) => current.filter((_, fileIndex) => fileIndex !== index))
   }
 
-  const cancelPendingSubmission = () => { setPendingSubmission(null); setFormOpen(true) }
+  const cancelPendingSubmission = () => { setPendingSubmission(null); setEditingRequestId(null); setEditingRecordVersion(null); setFormOpen(true) }
 
   const mockDecision = (doc: MockDocument, reject = false, signature?: string, note = '') => {
     const nextStatus: Status = reject ? 'rejected' : doc.status === 'pending_mgr' || doc.status === 'pending_exec' ? 'pending_hr' : 'approved'
@@ -930,14 +996,17 @@ export default function DocumentPage({ translations, view = 'all', language = 't
     if (!doc || rejectSubmitting) return
     setRejectSubmitting(true)
     try {
-      if (USE_DB) await rejectRequest(doc.id, note)
+      if (USE_DB) await rejectRequest(doc.id, note, recordVersionFor(doc))
       else mockDecision(doc, true, undefined, note)
       setRejectTarget(null)
       setSelectedDocumentId(null)
       if (USE_DB) showToast(copy.messages.rejectedToast, 'success')
       await reload()
       notifyDocChanged()
-    } catch (error) { showToast(errorText(error), 'error') }
+    } catch (error) {
+      if (isStaleMutation(error)) await reloadAfterStaleMutation()
+      else showToast(errorText(error), 'error')
+    }
     finally { setRejectSubmitting(false) }
   }
   const cancelDocument = async () => {
@@ -945,14 +1014,20 @@ export default function DocumentPage({ translations, view = 'all', language = 't
     if (id === null || cancelSubmitting) return
     setCancelSubmitting(true)
     try {
-      if (USE_DB) await cancelRequest(id)
+      if (USE_DB) {
+        const target = detail?.doc.id === id ? detail.doc : documents.find((doc) => doc.id === id)
+        await cancelRequest(id, recordVersionFor(target))
+      }
       else setDocuments((current) => current.filter((doc) => doc.id !== id))
       setCancelTargetId(null)
       setSelectedDocumentId(null)
       showToast(copy.messages.cancelledToast, 'success')
       if (USE_DB) await reload()
       notifyDocChanged()
-    } catch (error) { showToast(errorText(error), 'error') }
+    } catch (error) {
+      if (isStaleMutation(error)) await reloadAfterStaleMutation()
+      else showToast(errorText(error), 'error')
+    }
     finally { setCancelSubmitting(false) }
   }
 
@@ -961,12 +1036,15 @@ export default function DocumentPage({ translations, view = 'all', language = 't
     if (selectedDocumentId === null || leaveDatesEditSubmitting) return
     setLeaveDatesEditSubmitting(true)
     try {
-      await updateLeaveDates(selectedDocumentId, data)
+      await updateLeaveDates(selectedDocumentId, { ...data, recordVersion: detail?.recordVersion ?? recordVersionFor(selectedDocument) })
       setLeaveDatesEditOpen(false)
       showToast(copy.detail.editLeaveDates.savedToast ?? 'บันทึกการแก้ไขวันลาแล้ว', 'success')
       await reload()
       notifyDocChanged()
-    } catch (error) { showToast(errorText(error), 'error') }
+    } catch (error) {
+      if (isStaleMutation(error)) await reloadAfterStaleMutation()
+      else showToast(errorText(error), 'error')
+    }
     finally { setLeaveDatesEditSubmitting(false) }
   }
 
@@ -1018,38 +1096,33 @@ export default function DocumentPage({ translations, view = 'all', language = 't
     if (USE_DB) {
       try {
         if (pendingSubmission) {
-          // ยื่นแก้ไขเอกสารฉบับเดิม: คงเลขที่เอกสารและประวัติเดิม ไม่สร้างคำขอใหม่
+          // ยื่นใหม่จากเอกสารที่ไม่อนุมัติ: สร้างคำขอฉบับใหม่และผูกกับใบเดิม
+          // ใบเดิมยังคงเป็นประวัติแบบ rejected ไม่ถูกแก้ทับ
           const resubmittedId = resubmissionSource?.id
-          if (resubmittedId !== undefined) {
-            await resubmitRequest(
-              resubmittedId,
-              { kind: pendingSubmission.kind, values: pendingSubmission.values, signature: image, rememberSignature },
-              medicalCertificateFile ?? undefined,
-              supportingDocumentFiles,
-            )
-          } else {
-            await createRequest(
-              { kind: pendingSubmission.kind, values: pendingSubmission.values, signature: image, rememberSignature },
-              medicalCertificateFile ?? undefined,
-              supportingDocumentFiles,
-            )
-          }
+          const result = await createRequest(
+            { kind: pendingSubmission.kind, values: pendingSubmission.values, signature: image, rememberSignature, resubmittedFromId: resubmittedId },
+            medicalCertificateFile ?? undefined,
+            supportingDocumentFiles,
+          )
           setPendingSubmission(null); setSelectedKind(''); setFormValues({})
           setResubmissionSource(null)
           setMedicalCertificateFile(null)
           setSupportingDocumentFiles([])
           showToast(resubmittedId !== undefined ? copy.messages.resubmittedToast : copy.messages.submittedToast, 'success')
-          // กลับไปเปิดเอกสารฉบับเดิมเพื่อดูรอบใหม่และประวัติเดิม
-          if (resubmittedId !== undefined) setSelectedDocumentId(resubmittedId)
+          // เปิดใบใหม่ที่เพิ่งสร้าง เพื่อให้เห็นสถานะรอบใหม่ทันที
+          if (resubmittedId !== undefined) setSelectedDocumentId(result.id)
         } else if (signingDocument) {
-          const result = await approveRequest(signingDocument.id, { signature: image, rememberSignature })
+          const result = await approveRequest(signingDocument.id, { signature: image, rememberSignature, recordVersion: recordVersionFor(signingDocument) })
           setSigningDocumentId(null); setSelectedDocumentId(null)
           showToast(result.status === 'pending_hr' || result.status === 'pending_exec' ? copy.messages.forwardedToast : copy.messages.approvedToast, 'success')
         }
         if (rememberSignature && image) setSavedSignature(image)
         await reload()
         notifyDocChanged()
-      } catch (error) { showToast(errorText(error), 'error') }
+      } catch (error) {
+        if (isStaleMutation(error)) await reloadAfterStaleMutation()
+        else showToast(errorText(error), 'error')
+      }
       return
     }
 
@@ -1147,7 +1220,7 @@ export default function DocumentPage({ translations, view = 'all', language = 't
   }
   return <section className="feature-page feature-page--wide documents-page">
     <p className={view === 'ledger' ? 'dms-kicker' : 'feature-kicker'}>{view === 'pending' ? copy.pendingTitle : copy.section}</p>
-    {view === 'ledger' ? <div className="dms-title-row documents-ledger-title"><div className="dms-title-block"><h1>{pageTitle}</h1><div className="dms-subtitle">{copy.ledgerSubtitle}</div></div></div> : view !== 'employees' && <div className="documents-heading"><div><h1>{pageTitle}</h1><span>{view === 'pending' ? copy.pendingSubtitle : view === 'policy' ? copy.policySubtitle : view === 'flowRules' ? copy.flowRulesSubtitle : view === 'notifications' ? copy.notificationsSubtitle : view === 'calendar' ? copy.calendarSubtitle : copy.allSubtitle}</span></div>{view === 'all' && canSubmitDocuments && <button className="documents-primary" onClick={() => setFormOpen(true)}><FaPlus /> {copy.submitNew}</button>}</div>}
+    {view === 'ledger' ? <div className="dms-title-row documents-ledger-title"><div className="dms-title-block"><h1>{pageTitle}</h1><div className="dms-subtitle">{copy.ledgerSubtitle}</div></div></div> : view !== 'employees' && <div className="documents-heading"><div><h1>{pageTitle}</h1><span>{view === 'pending' ? copy.pendingSubtitle : view === 'policy' ? copy.policySubtitle : view === 'flowRules' ? copy.flowRulesSubtitle : view === 'notifications' ? copy.notificationsSubtitle : view === 'calendar' ? copy.calendarSubtitle : copy.allSubtitle}</span></div>{view === 'all' && canSubmitDocuments && <button className="documents-primary" onClick={() => { setEditingRequestId(null); setEditingRecordVersion(null); setFormOpen(true) }}><FaPlus /> {copy.submitNew}</button>}</div>}
     {view === 'ledger' && <LeaveLedger person={ledgerEmployee} people={availableLedgerEmployees} entries={ledgerRows.map((entry) => ({ ...entry, leaveType: entry.leaveType === 'emergency' ? 'vacation' : ['personal','sick','vacation','unpaid','other'].includes(String(entry.leaveType)) ? entry.leaveType as LedgerEntry['leaveType'] : 'other' }))} onPersonChange={setLedgerEmployeeId} companyName={ledgerCompanyName} hoursPerDay={policy.hoursPerDay} hourStep={policy.hourStep} policyYear={selectedLedgerPolicy?.year ?? ledgerPolicyYear} policyYearEnd={selectedLedgerPolicy?.yearEnd ?? policy.yearEnd} policyYears={availablePolicyYears} onPolicyYearChange={setLedgerPolicyYear} canExport={canExportLedger} copy={copy} />}
 
     {view === 'calendar' && <DocCalendar documents={documents} language={language} leaveTypes={copy.leaveTypes} onOpenLeave={setSelectedDocumentId} />}
@@ -1247,14 +1320,16 @@ export default function DocumentPage({ translations, view = 'all', language = 't
       copy={copy}
       canApprove={USE_DB ? Boolean(detail?.canApprove) : false}
       canCancel={USE_DB ? Boolean(detail?.canCancel) : false}
-      canResubmit={Boolean(USE_DB && canSubmitDocuments && user && selectedDocument.employeeUserId === user.id && selectedDocument.status === 'rejected')}
+      canEdit={USE_DB ? selectedDocument.kind !== 'leave' && Boolean(detail?.canEdit) : false}
+      canResubmit={Boolean(USE_DB && canSubmitDocuments && user && selectedDocument.kind !== 'leave' && selectedDocument.employeeUserId === user.id && selectedDocument.status === 'rejected')}
       canViewMedicalCertificate={USE_DB ? Boolean(detail?.canViewMedicalCertificate) : false}
-      canEditLeaveDates={USE_DB ? Boolean(detail?.canEditLeaveDates) : false}
+      canEditLeaveDates={false}
       editLogs={detail?.editLogs ?? []}
       onClose={() => setSelectedDocumentId(null)}
       onSign={() => setSigningDocumentId(selectedDocument.id)}
       onReject={() => setRejectTarget(selectedDocument)}
       onCancel={() => setCancelTargetId(selectedDocument.id)}
+      onEdit={editPendingDocument}
       onResubmit={resubmitRejectedDocument}
       onEditLeaveDates={() => setLeaveDatesEditOpen(true)}
     />}
@@ -1296,10 +1371,11 @@ export default function DocumentPage({ translations, view = 'all', language = 't
 
     <DocNewDocumentModal
       open={formOpen} selectedKind={selectedKind} kindInfo={KIND_INFO} fields={FORM_FIELDS} values={formValues} checks={formChecks} validating={validatingForm} today={todayInBangkok()} leadPersonal={policy.leadPersonal} leadVacation={policy.leadVacation} hoursPerDay={policy.hoursPerDay} hourStep={policy.hourStep} fixDays={policy.fixDays} ordainMaxDays={policy.ordainMaxDays} compassionateEmployeeMaxDays={policy.compassionateEmployeeMaxDays} compassionateEmployeePaidDays={policy.compassionateEmployeePaidDays} compassionateSpouseParentMaxDays={policy.compassionateSpouseParentMaxDays} compassionateSpouseParentPaidDays={policy.compassionateSpouseParentPaidDays} maternityMaxDays={policy.maternityMaxDays} childcareMaxDays={policy.childcareMaxDays} childcarePayPercent={policy.childcarePayPercent} spouseChildbirthMaxDays={policy.spouseChildbirthMaxDays} spouseChildbirthWindowDays={policy.spouseChildbirthWindowDays} language={language} role={mockRole} copy={copy} translations={translations}
+      editing={editingRequestId !== null}
       resubmission={resubmissionSource ?? undefined}
       onSubmit={submitMock}
-      onClose={() => { setFormOpen(false); setSelectedKind(''); setFormValues({}); setResubmissionSource(null); setMedicalCertificateFile(null); setSupportingDocumentFiles([]) }}
-      onClearKind={() => { setSelectedKind(''); setFormValues({}); setResubmissionSource(null); setMedicalCertificateFile(null); setSupportingDocumentFiles([]) }}
+      onClose={() => { setFormOpen(false); setEditingRequestId(null); setEditingRecordVersion(null); setSelectedKind(''); setFormValues({}); setResubmissionSource(null); setMedicalCertificateFile(null); setSupportingDocumentFiles([]) }}
+      onClearKind={() => { if (editingRequestId !== null) return; setSelectedKind(''); setFormValues({}); setResubmissionSource(null); setMedicalCertificateFile(null); setSupportingDocumentFiles([]) }}
       onPickKind={(kind) => {
         setSelectedKind(kind)
         setMedicalCertificateFile(null)

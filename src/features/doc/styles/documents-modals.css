@@ -134,6 +134,17 @@
   font: inherit;
 }
 
+.documents-review-note-field .documents-required-mark {
+  color: #dc2626;
+  font-style: normal;
+}
+
+.documents-review-note-input[aria-invalid="true"] {
+  border-color: #dc2626;
+  background: #fffafa;
+  box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.14);
+}
+
 .documents-modal input[type="checkbox"] {
   width: 17px;
   height: 17px;
@@ -447,16 +458,93 @@
 }
 
 .documents-detail-modal {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  gap: 0;
   width: min(680px, calc(100vw - 40px));
   max-height: calc(100dvh - 40px);
   overflow: hidden;
+  padding: 0;
 }
 
 .documents-detail-body {
-  min-height: 220px;
+  min-height: 0;
   padding: 16px 24px 24px;
   border-top: 1px solid #e5e9f0;
   overflow-y: auto;
+}
+
+.documents-detail-footer {
+  justify-content: flex-end;
+  align-items: center;
+  gap: 9px;
+  min-height: 66px;
+  padding: 12px 24px 16px;
+  border-top: 1px solid #e5e9f0;
+  background: #fff;
+}
+
+.documents-detail-footer > button {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  height: 42px;
+  min-height: 40px;
+  margin-top: 0;
+  padding: 0 18px;
+  border-radius: 11px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.documents-detail-footer .documents-detail-cancel {
+  order: 0;
+  min-width: 104px;
+  margin: 0 auto 0 0;
+  border: 1px solid #ef9a9a !important;
+  background: #fde7e7 !important;
+  color: #b91c1c !important;
+}
+
+.documents-detail-footer .documents-detail-cancel:hover {
+  border-color: #dc6b6b !important;
+  background: #ffd7d7 !important;
+  color: #991b1b !important;
+}
+
+.documents-detail-footer .documents-detail-edit {
+  order: 4;
+  min-width: 104px;
+  border: 1px solid #f2b86b !important;
+  background: #fff1df !important;
+  color: #b45309 !important;
+}
+
+.documents-detail-footer .documents-detail-edit:hover {
+  border-color: #df9532 !important;
+  background: #ffe5bd !important;
+  color: #92400e !important;
+}
+
+.documents-detail-footer .documents-detail-reject {
+  order: 1;
+  margin-left: 0;
+  border: 1px solid #f3b4b4;
+  background: #fff1f1;
+  color: #c62828;
+  box-shadow: none;
+}
+
+.documents-detail-footer .documents-detail-reject:hover {
+  border-color: #e88989;
+  background: #ffe3e3;
+  color: #b91c1c;
+}
+
+.documents-detail-footer .documents-detail-approve {
+  order: 2;
+  border-radius: 11px;
 }
 
 .documents-detail-header {

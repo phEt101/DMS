@@ -1,0 +1,678 @@
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import type { Translations } from "../../locales";
+import { request } from "../../services/api";
+import { useAuth } from "../auth/hooks/use-auth";
+import "../doc/report/outing-report.css";
+import "../doc/documents.css";
+import "./style.css";
+import { FaList, FaMagnifyingGlass, FaTableCellsLarge, FaUser, FaUsers } from "react-icons/fa6";
+import { PaginationFooter } from "../../components/pagination-footer";
+import SaleEntryModal from "./entry-modal";
+import SaleActivityDetailModal from "./detail-modal";
+import { useConfirmDialog } from "../../components/confirm-dialog-provider";
+import { useToast } from "../../components/toast-provider";
+import DocRejectModal from "../doc/all-documents/components/doc-reject-modal";
+import { getPolicy } from "../doc/services/employee-requests.service";
+
+const fields = [
+  ["activity_date", "วันที่", "date", 10],
+  ["start_time", "เวลาเริ่ม", "time", 5],
+  ["end_time", "เวลาสิ้นสุด", "time", 5],
+  ["customer_company", "บริษัท", "text", 255],
+  ["address", "ที่อยู่", "text", 4000],
+  ["project", "โครงการ", "text", 255],
+  ["customer_name", "ชื่อลูกค้า", "text", 255],
+  ["position", "ตำแหน่ง", "text", 255],
+  ["phone", "เบอร์โทร", "tel", 50],
+  ["details", "รายละเอียดงาน", "textarea", 10000],
+  ["notes", "หมายเหตุ", "textarea", 4000],
+] as const;
+type ActivityRow = Record<(typeof fields)[number][0], string> & {
+  id: number;
+  employee_name: string;
+  user_id: number;
+  batch_id: number | null;
+  item_no: number | null;
+  record_version: number;
+  status: string;
+  source_type: "sale" | "document";
+  activity_type: "outside" | "internal";
+  current_approver_id?: number | null;
+  employee_department?: string | null;
+};
+type Row = ActivityRow & { items?: ActivityRow[] };
+const statusClass = (status: string) =>
+  status === "approved"
+    ? "is-done"
+    : status === "rejected" || status === "cancelled"
+      ? "is-cancelled"
+      : "is-submitted";
+export default function SaleActivityPage({
+  translations: _translations,
+  language = "th",
+  mode = "report",
+}: {
+  translations: Translations;
+  language?: "th" | "en";
+  mode?: "create" | "pending" | "report";
+}) {
+  const { user } = useAuth();
+  const confirm = useConfirmDialog();
+  const { showToast } = useToast();
+  // Empty dates mean "all records". Dates are only applied after the user
+  // chooses them in the filter/report controls.
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [rows, setRows] = useState<Row[]>([]);
+  const [employees, setEmployees] = useState<Array<[string, string]>>([]);
+  const [employee, setEmployee] = useState("");
+  const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [fixDays, setFixDays] = useState(7);
+  const [open, setOpen] = useState(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const dialog = dialogRef.current;
+    dialog?.showModal();
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      dialog?.close();
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [open]);
+  const [revision, setRevision] = useState(0);
+  // Start record-list pages in the table/list view. Users can still switch to cards.
+  const [viewMode, setViewMode] = useState<"card" | "list">("list");
+  const [scope, setScope] = useState<"mine" | "related">("mine");
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [selectedRow, setSelectedRow] = useState<Row | null>(null);
+  const [reviewAction, setReviewAction] = useState<"reject" | null>(null);
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
+  const [editingRow, setEditingRow] = useState<Row | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const canCreate =
+    user?.department === "Sales Div." ||
+    user?.role.name.toLowerCase() === "admin";
+  useEffect(() => {
+    let cancelled = false;
+    getPolicy().then((policy) => {
+      if (!cancelled) setFixDays(Math.max(0, Number(policy.fixDays) || 0));
+    }).catch(() => {
+      // ใช้ค่าเริ่มต้น 7 วันเมื่อโหลดนโยบายไม่ได้ ให้ตรงกับค่า fallback ของเอกสาร
+    });
+    return () => { cancelled = true; };
+  }, [user?.company?.id]);
+  const ui = {
+    general: language === "th" ? "ทั่วไป" : "General",
+    employee: language === "th" ? "พนักงาน" : "Employee",
+    department: language === "th" ? "แผนก" : "Department",
+    status: language === "th" ? "สถานะ" : "Status",
+    statusAll: language === "th" ? "ทุกสถานะ" : "All statuses",
+    from: language === "th" ? "วันที่" : "Date",
+    to: language === "th" ? "ถึงวันที่" : "To date",
+    company: language === "th" ? "บริษัท/หน่วยงาน" : "Company / department",
+    address: language === "th" ? "ที่อยู่" : "Address",
+    project: language === "th" ? "โครงการ/งาน" : "Project / task",
+    customerName: language === "th" ? "ชื่อลูกค้า" : "Customer name",
+    position: language === "th" ? "ตำแหน่ง" : "Position",
+    phone: language === "th" ? "เบอร์โทรลูกค้า" : "Customer phone",
+    detailLabel: language === "th" ? "รายละเอียดงาน" : "Work details",
+    history: language === "th" ? "หมายเหตุ" : "Notes",
+    mine: language === "th" ? "รายการของฉัน" : "My records",
+    related: language === "th" ? "รายการที่เกี่ยวข้อง" : "Related records",
+    cancel: language === "th" ? "ยกเลิก" : "Cancel",
+    cancelRequest: language === "th" ? "ยกเลิกคำขอ" : "Cancel request",
+    edit: language === "th" ? "แก้ไข" : "Edit",
+    approve: language === "th" ? "อนุมัติ" : "Approve",
+    reject: language === "th" ? "ไม่อนุมัติ" : "Reject",
+    noteRequired: language === "th" ? "กรุณาระบุรายละเอียดที่ต้องการ" : "Please enter the requested information",
+    pendingTitle: language === "th" ? "รออนุมัติ" : "Pending approval",
+    pendingSub: language === "th" ? "รายการบันทึกการทำงานที่รอการตรวจสอบ" : "Work records waiting for review",
+    approveSuccess: language === "th" ? "อนุมัติรายการแล้ว" : "Record approved",
+    rejectSuccess: language === "th" ? "ไม่อนุมัติรายการแล้ว" : "Record rejected",
+    saveSuccess: language === "th" ? "บันทึกการทำงานแล้ว" : "Work record saved",
+    editSuccess: language === "th" ? "แก้ไขรายการแล้ว" : "Work record updated",
+    resubmitSuccess: language === "th" ? "แก้ไขและส่งกลับเพื่อพิจารณาแล้ว" : "Updated and resubmitted for review",
+    cancelSuccess: language === "th" ? "ยกเลิกรายการแล้ว" : "Work record cancelled",
+    ...((_translations as any).features?.seleActivity ?? {}),
+  };
+  const statusLabel = (status: string) =>
+    ({ draft: ui.statusDraft, pending_manager: ui.statusPendingManager, pending_hr: ui.statusPendingHr, pending_executive: ui.statusPendingExecutive, approved: ui.statusApproved, rejected: ui.statusRejected, cancelled: ui.statusCancelled } as Record<string, string>)[status] ?? status;
+  const activityLabel = (type: Row["activity_type"]) => type === "internal" ? ui.internal : ui.outside;
+  const rowTitle = (row: Row) => row.project || row.customer_company || row.details || ui.detail;
+  const dateText = (value: string) => {
+    if (!value) return "—";
+    return new Intl.DateTimeFormat(language === "th" ? "th-TH" : "en-US", {
+      day: "numeric",
+      month: "short",
+      year: "2-digit",
+    }).format(new Date(`${value.slice(0, 10)}T00:00:00`));
+  };
+  const dateTimeLabel = (row: Row) => [
+    dateText(row.activity_date),
+    row.start_time && row.end_time
+      ? `${String(row.start_time).slice(0, 5)}–${String(row.end_time).slice(0, 5)}`
+      : row.start_time ? String(row.start_time).slice(0, 5) : "",
+  ].filter(Boolean).join(" · ");
+  const rowItems = (row: Row) => row.items?.length ? row.items : [row];
+  const rowSummary = (row: Row) => [
+    rowItems(row).length > 1 ? `${rowItems(row).length} ${ui.item ?? (language === "th" ? "รายการงาน" : "work items")}` : "",
+    row.customer_company,
+    row.address,
+    row.details,
+  ].filter(Boolean).join(" · ") || ui.detail;
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError("");
+    const params = new URLSearchParams();
+    if (from) params.set("from", from);
+    if (to) params.set("to", to);
+    if (mode === "create") {
+      params.set(scope === "mine" ? "mine" : "related", "1");
+    }
+    if (mode === "pending") params.set("status", "pending");
+    else if (status) params.set("status", status);
+    request(`/sale-activity${params.toString() ? `?${params.toString()}` : ""}`)
+      .then((result) => {
+        if (cancelled) return;
+        const grouped = new Map<string, Row>();
+        (result.data as ActivityRow[]).forEach((item) => {
+          const key = item.activity_type === "internal" && item.batch_id != null
+            ? `batch:${item.batch_id}`
+            : `row:${item.id}`;
+          const existing = grouped.get(key);
+          if (existing) {
+            existing.items = [...(existing.items ?? [existing]), item];
+          } else {
+            grouped.set(key, { ...item, items: [item] });
+          }
+        });
+        setRows(Array.from(grouped.values()));
+        const options: Array<[string, string]> = result.employees.map(
+          (person: { id: number; name: string }) => [
+            String(person.id),
+            person.name,
+          ],
+        );
+        setEmployees(options);
+        setEmployee((selected) =>
+          options.some(([id]) => id === selected) ? selected : "",
+        );
+      })
+      .catch((caught) => {
+        if (!cancelled) {
+          setRows([]);
+          setEmployees([]);
+          setEmployee("");
+          setError(caught.message);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [from, to, status, revision, mode, scope, user?.company?.id]);
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [employee, from, to, revision, pageSize]);
+  async function save(
+    event: FormEvent<HTMLFormElement> | null,
+    formData?: Record<string, string>,
+  ) {
+    event?.preventDefault();
+    if (saving) return;
+    let data: any =
+      formData ?? (event ? Object.fromEntries(new FormData(event.currentTarget)) : {});
+    if (Array.isArray(data.items)) data = { ...data, ...data.items[0], items: data.items };
+    setSaving(true);
+    setError("");
+    const wasEditing = Boolean(editingRow);
+    try {
+      if (wasEditing) data = { ...data, record_version: String(editingRow!.record_version) };
+      await request(wasEditing ? `/sale-activity/${editingRow!.id}` : "/sale-activity", {
+        method: wasEditing ? "PUT" : "POST",
+        body: JSON.stringify(data),
+      });
+      setEmployee("");
+      setOpen(false);
+      setEditingRow(null);
+      setRevision((value) => value + 1);
+      showToast(wasEditing ? ui.editSuccess : ui.saveSuccess, "success");
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : ui.empty;
+      setError(message);
+      showToast(message, "error");
+    } finally {
+      setSaving(false);
+    }
+  }
+  const filteredRows = rows.filter(
+    (row) => !employee || String(row.user_id) === employee,
+  );
+  const visibleRows = filteredRows.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  async function cancelSelected() {
+    if (!selectedRow) return;
+    const confirmed = await confirm({
+      title: language === "th" ? "ยืนยันยกเลิกรายการ" : "Confirm cancellation",
+      description: language === "th" ? "ต้องการยกเลิกรายการนี้หรือไม่? การดำเนินการนี้ไม่สามารถย้อนกลับได้" : "Do you want to cancel this record? This action cannot be undone.",
+      confirmLabel: language === "th" ? "ยืนยัน" : "Confirm",
+      cancelLabel: language === "th" ? "ยกเลิก" : "Cancel",
+      variant: "danger",
+    });
+    if (!confirmed) return;
+    try {
+      await request(`/sale-activity/${selectedRow.id}/cancel`, {
+        method: 'POST',
+        body: JSON.stringify({ record_version: selectedRow.record_version }),
+      });
+      setSelectedRow(null); setRevision(value => value + 1);
+      showToast(ui.cancelSuccess, "success");
+    } catch (caught) {
+      showToast(caught instanceof Error ? caught.message : ui.empty, "error");
+    }
+  }
+  async function decideSelected(action: "approve" | "reject", note = "") {
+    if (!selectedRow) return;
+    setReviewSubmitting(true);
+    try {
+      await request(`/sale-activity/${selectedRow.id}/${action}`, {
+        method: "POST",
+        body: JSON.stringify({ note, record_version: selectedRow.record_version }),
+      });
+      setReviewAction(null);
+      setSelectedRow(null);
+      setRevision((value) => value + 1);
+      showToast(action === "approve" ? ui.approveSuccess : ui.rejectSuccess, "success");
+    } catch (caught) {
+      showToast(caught instanceof Error ? caught.message : ui.empty, "error");
+    } finally {
+      setReviewSubmitting(false);
+    }
+  }
+  const isCreatePage = mode === "create";
+  const isPendingPage = mode === "pending";
+  const isRecordListPage = isCreatePage || isPendingPage;
+  return (
+    <section
+      className={`feature-page feature-page--wide documents-page sele-activity-page ${isRecordListPage ? "sele-create-page" : ""}`}
+    >
+      <p className="feature-kicker">{ui.general}</p>
+      <div className="documents-heading">
+        <div>
+          <h1>{isCreatePage ? ui.create : isPendingPage ? ui.pendingTitle : ui.report}</h1>
+          <span>{isCreatePage ? ui.createSub : isPendingPage ? ui.pendingSub : ui.weekly}</span>
+        </div>
+        {isCreatePage && canCreate && (
+          <button
+            type="button"
+            className="documents-primary sele-primary-action"
+            onClick={() => { setEditingRow(null); setOpen(true); }}
+          >
+            {ui.add}
+          </button>
+        )}
+      </div>
+      {isRecordListPage && (
+        <div className="documents-filter-wrap">
+          <div className="documents-tools documents-filter-row">
+            <label className="documents-search">
+              <FaMagnifyingGlass />
+              <input
+                aria-label={ui.search}
+                placeholder={ui.search}
+              />
+            </label>
+            <div className="documents-filter-tools">
+              {isCreatePage && (
+                <div className="documents-view-toggle documents-scope-toggle">
+                  <button
+                    type="button"
+                    aria-label={ui.mine}
+                    aria-pressed={scope === "mine"}
+                    title={ui.mine}
+                    onClick={() => { setScope("mine"); setCurrentPage(1); }}
+                  >
+                    <FaUser />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={ui.related}
+                    aria-pressed={scope === "related"}
+                    title={ui.related}
+                    onClick={() => { setScope("related"); setCurrentPage(1); }}
+                  >
+                    <FaUsers />
+                  </button>
+                </div>
+              )}
+              <div className="documents-view-toggle">
+                <button
+                  type="button"
+                  aria-pressed={viewMode === "card"}
+                  onClick={() => setViewMode("card")}
+                  aria-label={ui.cardView ?? ui.detail}
+                >
+                  <FaTableCellsLarge />
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={viewMode === "list"}
+                  onClick={() => setViewMode("list")}
+                  aria-label={ui.listView ?? ui.detail}
+                >
+                  <FaList />
+                </button>
+              </div>
+              <button
+                type="button"
+                className="documents-filter-trigger"
+                aria-expanded={filterOpen}
+                onClick={() => setFilterOpen((value) => !value)}
+              >
+                {ui.filter}
+              </button>
+              <span className="documents-stat">
+                {filteredRows.length} {ui.records}
+              </span>
+            </div>
+          </div>
+          {filterOpen && (
+            <div className="dms-filter-panel">
+              {!isCreatePage && <label className="dms-filter-field">
+                <span>{ui.employee}</span>
+                <select
+                  value={employee}
+                  onChange={(event) => setEmployee(event.target.value)}
+                >
+                  <option value="">{ui.all}</option>
+                  {employees.map(([id, name]) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>}
+              {!isPendingPage && <label className="dms-filter-field">
+                <span>{ui.status}</span>
+                <select
+                  value={status}
+                  onChange={(event) => setStatus(event.target.value)}
+                >
+                  <option value="">{ui.statusAll}</option>
+                  <option value="draft">{ui.statusDraft}</option>
+                  <option value="pending_manager">{ui.statusPendingManager}</option>
+                  <option value="pending_hr">{ui.statusPendingHr}</option>
+                  <option value="pending_executive">{ui.statusPendingExecutive}</option>
+                  <option value="approved">{ui.statusApproved}</option>
+                  <option value="rejected">{ui.statusRejected}</option>
+                  <option value="cancelled">{ui.statusCancelled}</option>
+                </select>
+              </label>}
+              <div className="dms-filter-date-row"><label className="dms-filter-field">
+                <span>{ui.from}</span>
+                <input
+                  type="date"
+                  value={from}
+                  onChange={(event) => setFrom(event.target.value)}
+                />
+              </label><label className="dms-filter-field">
+                <span>{ui.to}</span>
+                <input
+                  type="date"
+                  value={to}
+                  min={from || undefined}
+                  onChange={(event) => setTo(event.target.value)}
+                />
+              </label></div>
+              <div className="dms-filter-actions"><button type="button" className="dms-filter-reset" onClick={() => { setEmployee(""); setStatus(""); setFrom(""); setTo(""); setFilterOpen(false); }}>{ui.clear ?? "ล้างตัวกรอง"}</button><button
+                type="button"
+                className="dms-filter-apply"
+                onClick={() => setFilterOpen(false)}
+              >
+                {ui.apply}
+              </button></div>
+            </div>
+          )}
+        </div>
+      )}
+      {!isCreatePage && !isPendingPage && (
+        <div className="sele-controls">
+          <label>
+            {ui.employee}
+            <select
+              value={employee}
+              onChange={(event) => setEmployee(event.target.value)}
+            >
+              <option value="">{ui.all}</option>
+              {employees.map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {ui.status}
+            <select
+              value={status}
+              onChange={(event) => setStatus(event.target.value)}
+            >
+              <option value="">{ui.statusAll}</option>
+              <option value="draft">{ui.statusDraft}</option>
+              <option value="pending_manager">{ui.statusPendingManager}</option>
+              <option value="pending_hr">{ui.statusPendingHr}</option>
+              <option value="pending_executive">{ui.statusPendingExecutive}</option>
+              <option value="approved">{ui.statusApproved}</option>
+              <option value="rejected">{ui.statusRejected}</option>
+              <option value="cancelled">{ui.statusCancelled}</option>
+            </select>
+          </label>
+          <label>
+            {ui.from}
+            <input
+              type="date"
+              value={from}
+              onChange={(event) => setFrom(event.target.value)}
+            />
+          </label>
+          <label>
+            {ui.to}
+            <input
+              type="date"
+              min={from || undefined}
+              value={to}
+              onChange={(event) => setTo(event.target.value)}
+            />
+          </label>
+          {!isCreatePage && !isPendingPage && canCreate && (
+            <button type="button" onClick={() => { setEditingRow(null); setOpen(true); }}>
+              {ui.add}
+            </button>
+          )}
+        </div>
+      )}
+      {error && !open && <p role="alert">{error}</p>}
+      {open && canCreate && (
+        <SaleEntryModal
+          translations={_translations}
+          language={language}
+          saving={saving}
+          error={error}
+          fixDays={fixDays}
+          onClose={() => { setOpen(false); setEditingRow(null); }}
+          onSubmit={save}
+          initialRow={editingRow}
+        />
+      )}
+      {loading ? (
+        <p role="status">{ui.loading}</p>
+      ) : (
+        <>
+          {!isCreatePage && visibleRows.length > 0 && (
+            <p>{filteredRows.length} {ui.records}</p>
+          )}
+          {isRecordListPage && viewMode === "card" && visibleRows.length > 0 && (
+            <div className="dms-card-grid dms-survey-grid documents-survey-grid">
+              {visibleRows.map((row) => (
+                  <article
+                  className="dms-project-card documents-survey-card"
+                  role="button" tabIndex={0} onClick={() => setSelectedRow(row)}
+                  key={row.id}
+                >
+                  <div className="dms-card-head">
+                    <span className={`dms-project-icon-pill sele-activity-type-icon is-${row.activity_type}`}>{row.activity_type === "internal" ? "⌂" : "↗"}</span>
+                    <div className="dms-project-actions">
+                      <span
+                        className={`dms-card-status ${statusClass(row.status)}`}
+                      >
+                        {statusLabel(row.status)}
+                      </span>
+                    </div>
+                  </div>
+                  <h3 className="dms-card-name">
+                    {rowTitle(row)}
+                  </h3>
+                  <div className="dms-card-foot">
+                    <div className="dms-card-meta">
+                      {activityLabel(row.activity_type)}
+                    </div>
+                    <div className="dms-card-line">
+                      {row.employee_name}
+                    </div>
+                    <div className="dms-card-line sele-card-date-line">
+                      {dateTimeLabel(row)}
+                    </div>
+                    <div className="dms-card-line">
+                      {rowSummary(row)}
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+          {(!isRecordListPage ||
+            viewMode === "list" ||
+            visibleRows.length === 0) && (
+            <div className="sele-sheet dms-project-table-wrap">
+              <table className="dms-project-table documents-documents-table">
+                <thead>
+                  <tr>
+                    <th>{ui.numberType}</th><th>{ui.detailLabel}</th><th>{ui.submitter}</th><th>{ui.status}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleRows.length === 0 && (
+                    <tr>
+                      <td colSpan={4} className="sele-empty">
+                        {ui.empty}
+                      </td>
+                    </tr>
+                  )}
+                  {visibleRows.map((row) => (
+                    <tr key={row.id} onClick={() => setSelectedRow(row)} className="sele-clickable-row">
+                      <td>
+                        <div className="dms-table-document">
+                          <span className={`dms-project-icon-pill sele-activity-type-icon is-${row.activity_type}`}>{row.activity_type === "internal" ? "⌂" : "↗"}</span>
+                          <span>
+                            {activityLabel(row.activity_type)}
+                          </span>
+                        </div>
+                        <small className="documents-table-submitted">
+                          {dateTimeLabel(row)}
+                        </small>
+                      </td>
+                      <td>
+                        <span className="documents-table-title">
+                          {rowTitle(row)}
+                        </span>
+                        <small className="documents-table-summary">
+                          {rowSummary(row)}
+                        </small>
+                      </td>
+                      <td>
+                        {row.employee_name}
+                      </td>
+                      <td>
+                        <span
+                          className={`dms-card-status ${statusClass(row.status)}`}
+                        >
+                          {statusLabel(row.status)}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {isRecordListPage && visibleRows.length > 0 && (
+            <PaginationFooter
+              page={currentPage}
+              pageSize={pageSize}
+              total={filteredRows.length}
+              labels={{
+                previous: ui.previous, next: ui.next, page: ui.page, perPage: ui.perPage,
+              }}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={setPageSize}
+            />
+          )}
+        </>
+      )}
+      {selectedRow && <SaleActivityDetailModal
+        row={selectedRow}
+        dateText={dateText}
+        // Admin ดูรายละเอียดและรายการรออนุมัติได้ แต่ไม่ใช่ผู้อนุมัติของ SALE
+        canApprove={isPendingPage && user?.role.name.trim().toLowerCase() !== "admin"}
+        allowCancel={(() => {
+          const pending = ["draft", "pending_manager", "pending_hr", "pending_executive"].includes(selectedRow.status);
+          const isOwner = Number(selectedRow.user_id) === Number(user?.id);
+          const roleName = user?.role.name.trim().toLowerCase();
+          const isSalesManager = roleName === "manager" && user?.department === "Sales Div.";
+          const canManagerCancel = isSalesManager && selectedRow.employee_department === user?.department && pending;
+          const ownerCanCancel = isOwner && selectedRow.status !== "pending_hr";
+          return pending && (ownerCanCancel || canManagerCancel || roleName === "admin");
+        })()}
+        allowEdit={(() => {
+          const pending = ["draft", "pending_manager", "pending_hr", "pending_executive"].includes(selectedRow.status);
+          const isOwner = Number(selectedRow.user_id) === Number(user?.id);
+          const isAdmin = user?.role.name.trim().toLowerCase() === "admin";
+          return pending && (isOwner || isAdmin) && selectedRow.source_type === "sale" && !isPendingPage;
+        })()}
+        ui={{ detail: ui.detail, submitter: ui.submitter, employee: ui.employee, status: ui.status, from: ui.from, start: ui.start, end: ui.end, detailLabel: ui.detailLabel, item: ui.item ?? (language === 'th' ? 'รายการงาน' : 'Work item'), to: ui.to, company: ui.company, address: ui.address, project: ui.project, customerName: ui.customerName, position: ui.position, phone: ui.phone, details: ui.details, notes: ui.notes, history: ui.history, cancel: ui.cancel, cancelRequest: ui.cancelRequest, edit: ui.edit, approve: ui.approve, reject: ui.reject, internal: ui.internal, outside: ui.outside, statusDraft: ui.statusDraft, statusPendingManager: ui.statusPendingManager, statusPendingHr: ui.statusPendingHr, statusPendingExecutive: ui.statusPendingExecutive, statusApproved: ui.statusApproved, statusRejected: ui.statusRejected, statusCancelled: ui.statusCancelled }}
+        onClose={() => setSelectedRow(null)}
+        onCancel={cancelSelected}
+        onEdit={() => { setSelectedRow(null); setEditingRow(selectedRow); setOpen(true); }}
+        onApprove={() => void decideSelected("approve")}
+        onReject={() => setReviewAction("reject")}
+      />}
+      {reviewAction && selectedRow && <DocRejectModal
+        open
+        title={ui.reject}
+        subtitle={rowTitle(selectedRow)}
+        submitting={reviewSubmitting}
+        onClose={() => setReviewAction(null)}
+        onConfirm={(note) => void decideSelected(reviewAction, note)}
+        copy={{
+          detail: { close: ui.cancel },
+          reject: {
+            title: ui.reject,
+            reasonLabel: language === "th" ? "เหตุผลที่ไม่อนุมัติ" : "Rejection reason",
+            placeholder: language === "th" ? "ระบุเหตุผลเพื่อให้ผู้ยื่นทราบ" : "Enter a reason for the submitter",
+            required: ui.noteRequired,
+            cancel: ui.cancel,
+            confirm: ui.reject,
+          },
+        }}
+      />}
+    </section>
+  );
+}

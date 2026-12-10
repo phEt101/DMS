@@ -70,6 +70,11 @@ export const defaultModuleIconNames: Record<string, string> = {
   modules: 'FaLayerGroup',
   companies: 'FaBuilding',
   activity_logs: 'FaWaveSquare',
+  sale_activity_create: 'FaWaveSquare',
+  sale_activity_pending: 'FaClock',
+  sale_activity_report: 'FaChartColumn',
+  // fallback ระหว่างอัปเกรดข้อมูลเดิม
+  sale_activity: 'FaWaveSquare',
 }
 
 export function getModuleIcon(iconName: string | null | undefined): IconType {

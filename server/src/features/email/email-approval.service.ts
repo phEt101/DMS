@@ -62,37 +62,60 @@ function tokenLink(baseUrl: URL, token: string, action: ApprovalAction): string 
   return url.toString()
 }
 
+const EMAIL_APPROVAL_TOKEN_TX_RETRIES = 3
+
+function isRetryableTransactionError(error: unknown): boolean {
+  const code = error && typeof error === 'object' && 'code' in error
+    ? (error as { code?: unknown }).code
+    : undefined
+  return code === 'ER_LOCK_DEADLOCK' || code === 'ER_LOCK_WAIT_TIMEOUT'
+}
+
+function wait(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds))
+}
+
 export async function createEmailApprovalLinks(input: {
   requestId: number; approverUserId: number; stage: ApprovalStage
 }): Promise<EmailApprovalLinks> {
   const baseUrl = new URL(env.appUrl)
   const rawTokens = { approve: randomBytes(32).toString('base64url'), reject: randomBytes(32).toString('base64url') }
-  const conn = await db.getConnection()
-  try {
-    await conn.beginTransaction()
-    await conn.execute(
-      `UPDATE employee_request_email_approval_tokens
-          SET revoked_at = CURRENT_TIMESTAMP
-        WHERE request_id = ? AND approver_user_id = ? AND stage = ?
-          AND used_at IS NULL AND revoked_at IS NULL`,
-      [input.requestId, input.approverUserId, input.stage],
-    )
-    for (const action of ['approve', 'reject'] as const) {
+  const links = { approve: tokenLink(baseUrl, rawTokens.approve, 'approve'), reject: tokenLink(baseUrl, rawTokens.reject, 'reject') }
+
+  for (let attempt = 0; attempt < EMAIL_APPROVAL_TOKEN_TX_RETRIES; attempt += 1) {
+    const conn = await db.getConnection()
+    let retry = false
+    try {
+      await conn.beginTransaction()
       await conn.execute(
-        `INSERT INTO employee_request_email_approval_tokens
-          (token_hash, request_id, approver_user_id, stage, action, expires_at)
-         VALUES (?, ?, ?, ?, ?, DATE_ADD(CURRENT_TIMESTAMP, INTERVAL 24 HOUR))`,
-        [hashEmailApprovalToken(rawTokens[action]), input.requestId, input.approverUserId, input.stage, action],
+        `UPDATE employee_request_email_approval_tokens
+            SET revoked_at = CURRENT_TIMESTAMP
+          WHERE request_id = ? AND approver_user_id = ? AND stage = ?
+            AND used_at IS NULL AND revoked_at IS NULL`,
+        [input.requestId, input.approverUserId, input.stage],
       )
+      for (const action of ['approve', 'reject'] as const) {
+        await conn.execute(
+          `INSERT INTO employee_request_email_approval_tokens
+            (token_hash, request_id, approver_user_id, stage, action, expires_at)
+           VALUES (?, ?, ?, ?, ?, DATE_ADD(CURRENT_TIMESTAMP, INTERVAL 24 HOUR))`,
+          [hashEmailApprovalToken(rawTokens[action]), input.requestId, input.approverUserId, input.stage, action],
+        )
+      }
+      await conn.commit()
+      return links
+    } catch (error) {
+      try { await conn.rollback() } catch { /* the server may already have rolled back the transaction */ }
+      if (!isRetryableTransactionError(error) || attempt === EMAIL_APPROVAL_TOKEN_TX_RETRIES - 1) throw error
+      retry = true
+    } finally {
+      conn.release()
     }
-    await conn.commit()
-  } catch (error) {
-    await conn.rollback()
-    throw error
-  } finally {
-    conn.release()
+
+    if (retry) await wait(50 * (attempt + 1))
   }
-  return { approve: tokenLink(baseUrl, rawTokens.approve, 'approve'), reject: tokenLink(baseUrl, rawTokens.reject, 'reject') }
+
+  throw new Error('EMAIL_APPROVAL_TOKEN_TRANSACTION_FAILED')
 }
 
 type ApprovalPreviewRow = RowDataPacket & {
@@ -127,11 +150,12 @@ export async function inspectEmailApprovalToken(token: string, action: ApprovalA
             r.department_id AS request_department_id, r.employee_user_id,
             (SELECT COUNT(*) FROM users hr_user
                JOIN company_users hr_cu
-                 ON hr_cu.user_id = hr_user.id AND hr_cu.company_id = r.company_id
+                 ON hr_cu.user_id = hr_user.id
                 AND hr_cu.membership_status = 'active'
                JOIN departments hr_department
                  ON hr_department.id = hr_cu.department_id AND hr_department.company_id = hr_cu.company_id
               WHERE hr_user.is_active = 1 AND hr_user.deleted_at IS NULL
+                AND hr_cu.company_id = r.company_id
                 AND LOWER(TRIM(hr_department.name)) = 'hr div.' AND hr_department.deleted_at IS NULL
                 AND hr_user.id <> r.employee_user_id) AS hr_approver_count,
             DATE_FORMAT(r.submitted_at, '%Y-%m-%d %H:%i') AS submitted_at, r.reason,
