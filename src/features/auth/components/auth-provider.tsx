@@ -59,6 +59,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
+  // เปลี่ยนชื่อหน้าเว็บ (แท็บเบราว์เซอร์) และ favicon ให้เป็นของบริษัทที่ล็อกอิน และคืนค่าเดิมเมื่อออกจากระบบ
+  useEffect(() => {
+    const baseTitle = "Boswell | On-Site Services"
+    document.title = user?.company?.name ? `${user.company.name} | On-Site Services` : baseTitle
+
+    const favicon = document.querySelector<HTMLLinkElement>("link[rel~='icon']")
+    if (!favicon) return
+    const logoUrl = user?.company?.logoUrl
+    if (logoUrl) {
+      if (favicon.dataset.baseHref === undefined) favicon.dataset.baseHref = favicon.href
+      favicon.href = logoUrl
+    } else if (favicon.dataset.baseHref) {
+      favicon.href = favicon.dataset.baseHref
+    }
+  }, [user?.company?.name, user?.company?.logoUrl])
+
   const value = useMemo(
     () => ({ user, isLoading, loadingCompanyLogoUrl, login, logout, refreshUser }),
     [user, isLoading, loadingCompanyLogoUrl, login, logout, refreshUser],
