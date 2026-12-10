@@ -6,8 +6,14 @@ import { createHash } from 'node:crypto'
 import { db } from '../../../config/database.js'
 import { httpError } from '../../../middleware/errors.js'
 import { validateRequest, weekdaysBetween as weekdaysBetweenImported, type Kind, type LeaveTypeRow, type Policy, type ValidationContext, type Values } from '../services/employee-requests.validation.js'
+import { nextRequestStatus } from '../services/approval-workflow.service.js'
 import { logActivity } from '../../settings/activity/repositories/activity.repository.js'
 import { avatarUrlOf } from '../../settings/users/middleware/avatar-upload.middleware.js'
+import { deliverEmployeeRequestEmail } from '../../email/email.service.js'
+import {
+  inspectEmailApprovalToken, lockAndConsumeEmailApprovalToken,
+  type ApprovalAction, type ApprovalStage, type EmailApprovalContext,
+} from '../../email/email-approval.service.js'
 import {
   medicalCertificateDirectory, medicalCertificateDisposalDirectory, supportingDocumentsDirectory,
   MEDICAL_CERTIFICATE_RETENTION_DAYS, moveMedicalCertificateToDisposal, deleteMedicalCertificateFile,
@@ -759,10 +765,27 @@ export async function updateLeaveDates(req: Request, res: Response) {
 }
 
 // ---------- แจ้งเตือน ----------
-const notify = async (conn: any, userIds: number[], requestId: number, event: string) => {
+const approvalStageForStatus = (status: string): ApprovalStage | null => status === 'pending_mgr' ? 'manager'
+  : status === 'pending_exec' ? 'executive' : status === 'pending_hr' ? 'hr' : null
+
+const notify = async (conn: any, userIds: number[], requestId: number, event: string, approvalStage: ApprovalStage | null = null) => {
   const ids = [...new Set(userIds)].filter((userId) => Number.isSafeInteger(userId))
-  if (!ids.length) return
-  await conn.query(`INSERT INTO employee_request_notifications (recipient_user_id, request_id, event) VALUES ?`, [ids.map((userId) => [userId, requestId, event])])
+  const notificationIds: number[] = []
+  for (const userId of ids) {
+    const [result] = await conn.execute(
+      `INSERT INTO employee_request_notifications (recipient_user_id, request_id, event, approval_stage) VALUES (?, ?, ?, ?)`,
+      [userId, requestId, event, approvalStage],
+    )
+    notificationIds.push(Number(result.insertId))
+  }
+  return notificationIds
+}
+
+const deliverNotificationsSafely = async (notificationIds: number[]) => {
+  await Promise.all(notificationIds.map(async (notificationId) => {
+    try { await deliverEmployeeRequestEmail(notificationId) }
+    catch { console.error(`Email notification ${notificationId} could not be processed`) }
+  }))
 }
 
 // ---------- ยื่นเอกสาร ----------
@@ -1388,7 +1411,7 @@ export async function store(req: Request, res: Response) {
       : status === 'pending_exec'
         ? (flow.executiveUserId ? [flow.executiveUserId] : await findExecUserIds(conn, companyId))
         : await findHrUserIds(conn, companyId, me)
-    await notify(conn, recipients, id, 'submitted')
+    const emailNotificationIds = await notify(conn, recipients, id, 'submitted', approvalStageForStatus(status))
     await conn.commit()
     certificateCommitted = Boolean(uploadedCertificate)
     supportingDocumentsCommitted = uploadedSupportingDocuments.length > 0
@@ -1401,6 +1424,7 @@ export async function store(req: Request, res: Response) {
       details: { requestNo, kind, status },
       ipAddress: req.ip,
     })
+    await deliverNotificationsSafely(emailNotificationIds)
     res.status(201).json({ id, requestNo, status })
   } catch (error) {
     await conn.rollback()
@@ -1638,7 +1662,11 @@ export async function resubmit(req: Request, res: Response) {
         : status === 'pending_exec'
           ? (Number(row.executive_user_id) ? [Number(row.executive_user_id)] : await findExecUserIds(conn, companyId))
           : await findHrUserIds(conn, companyId, me)
-      await notify(conn, recipients, id, 'submitted')
+      const emailNotificationIds = await notify(conn, recipients, id, 'submitted', approvalStageForStatus(status))
+      await conn.execute(
+        `UPDATE employee_request_email_approval_tokens SET revoked_at = CURRENT_TIMESTAMP
+          WHERE request_id = ? AND revoked_at IS NULL`, [id],
+      )
       await conn.commit()
       certificateCommitted = Boolean(uploadedCertificate)
       supportingDocumentsCommitted = uploadedSupportingDocuments.length > 0
@@ -1651,6 +1679,7 @@ export async function resubmit(req: Request, res: Response) {
         details: { requestNo: row.request_no, kind, status, revisionNo: roundNo },
         ipAddress: req.ip,
       })
+      await deliverNotificationsSafely(emailNotificationIds)
       res.json({ id, requestNo: row.request_no, status, revisionNo: roundNo })
     } catch (error) {
       await conn.rollback()
@@ -1748,10 +1777,12 @@ export async function supportingDocument(req: Request, res: Response) {
 }
 
 // ---------- อนุมัติ / ไม่อนุมัติ / ยกเลิก ----------
-async function decide(req: Request, res: Response, action: 'approve' | 'reject') {
+async function decide(req: Request, res: Response, action: 'approve' | 'reject', emailContext?: EmailApprovalContext) {
   needDocumentModule(req)
   need(req, PERM.review)
-  const id = idParam(req), companyId = companyIdOf(req), me = req.user!.id, isHr = has(req, PERM.review)
+  const id = emailContext?.requestId ?? idParam(req)
+  const companyId = emailContext?.companyId ?? companyIdOf(req)
+  const me = req.user!.id
   const note = nz(req.body?.note)
   if (action === 'reject' && !note) throw httpError(400, 'กรุณาระบุเหตุผลที่ไม่อนุมัติ')
   // อนุมัติไม่บังคับลายเซ็นแล้ว — ไม่เซ็นก็กดยืนยันได้ (ลายเซ็นเป็น optional)
@@ -1763,10 +1794,27 @@ async function decide(req: Request, res: Response, action: 'approve' | 'reject')
     const [rows] = await conn.query<any[]>(`SELECT id, request_no, kind, employee_user_id, manager_user_id, department_id, status, flow_json FROM employee_requests WHERE id = ? AND company_id = ? FOR UPDATE`, [id, companyId])
     const row = rows[0]
     if (!row) throw httpError(404, 'Request not found')
+    if (emailContext) {
+      try {
+        await lockAndConsumeEmailApprovalToken(conn, {
+          tokenHash: emailContext.tokenHash, requestId: id, approverUserId: me,
+          stage: emailContext.preview.stage, action,
+        })
+      } catch (error) {
+        if (error instanceof Error && error.message === 'EMAIL_APPROVAL_TOKEN_INVALID') {
+          throw httpError(409, 'ลิงก์อนุมัติหมดอายุ ถูกใช้แล้ว หรือเอกสารเปลี่ยนสถานะ')
+        }
+        throw error
+      }
+    }
     if (row.employee_user_id === me) throw httpError(403, 'ไม่สามารถพิจารณาเอกสารของตนเองได้')
     const myRole = String(req.user!.role?.name ?? '')
     const isExec = myRole === 'executive'
-    // ขั้น HR: active member ในแผนก HR Div. อนุมัติได้ (ยกเว้นผู้ยื่น)
+    const isAdmin = myRole === 'admin'
+    // ขั้น HR: ทุกคนในแผนก HR Div. อนุมัติได้ (ยกเว้นผู้ยื่น) — ถ้าไม่มี HR คนอื่น admin fallback
+    const otherHrIds = await findHrUserIds(conn, companyId, row.employee_user_id)
+    const isAdminFallback = isAdmin && otherHrIds.length === 0
+    const isExecutiveFallback = isExec && otherHrIds.length === 0
     let stage: 'manager' | 'executive' | 'hr'
     if (row.status === 'pending_mgr') {
       // manager ที่ผูกไว้ หรือ manager คนไหนก็ได้ในแผนกเดียวกับใบ
@@ -1775,11 +1823,14 @@ async function decide(req: Request, res: Response, action: 'approve' | 'reject')
       if (row.manager_user_id !== me && !isDeptMgr) throw httpError(403, 'ไม่มีสิทธิ์พิจารณาเอกสารนี้')
       stage = 'manager'
     }
-    else if (row.status === 'pending_exec') { if (!isExec) throw httpError(403, 'ไม่มีสิทธิ์พิจารณาเอกสารนี้'); stage = 'executive' }
-    else if (row.status === 'pending_hr') { if (!isHr) throw httpError(403, 'ไม่มีสิทธิ์พิจารณาเอกสารนี้'); stage = 'hr' }
+    else if (row.status === 'pending_exec') { if (!isExec && !isAdmin) throw httpError(403, 'ไม่มีสิทธิ์พิจารณาเอกสารนี้'); stage = 'executive' }
+    else if (row.status === 'pending_hr') { if (!(await isHrDivisionMember(me, companyId)) && !isAdminFallback && !isExecutiveFallback) throw httpError(403, 'ไม่มีสิทธิ์พิจารณาเอกสารนี้'); stage = 'hr' }
     else throw httpError(409, 'เอกสารไม่อยู่ในสถานะรออนุมัติแล้ว')
+    if (emailContext && approvalStageForStatus(row.status) !== emailContext.preview.stage) {
+      throw httpError(409, 'ลิงก์อนุมัติไม่ตรงกับขั้นตอนปัจจุบันของเอกสาร')
+    }
     // ผู้ยื่นไม่มีสิทธิ์อนุมัติเอกสารของตัวเองแม้มีสิทธิ์ review (HR ยื่นต้องให้ HR คนอื่นเซ็น)
-    if (stage === 'hr') {
+    if (!isAdminFallback && !isExecutiveFallback && stage === 'hr') {
       const meIsHrMember = (await findHrUserIds(conn, companyId)).includes(me)
       if (!meIsHrMember) throw httpError(403, 'ไม่มีสิทธิ์พิจารณาเอกสารนี้')
     }
@@ -1789,11 +1840,10 @@ async function decide(req: Request, res: Response, action: 'approve' | 'reject')
     flowSnapshot = parseFlowJson(row.flow_json)
     const requiresHr = !flowSnapshot || flowSnapshot.hr === true || flowSnapshot.stages?.includes('pending_hr') === true
     const isRecordStage = requiresHr ? stage === 'hr' : flowSnapshot?.recordAfterStage === stage
-    const next = action === 'reject' ? 'rejected'
-      : isRecordStage ? 'approved'
-        : row.status === 'pending_mgr' && flowSnapshot?.executive === true ? 'pending_exec'
-          : row.status !== 'pending_hr' && requiresHr ? 'pending_hr'
-            : 'approved'
+    const next = nextRequestStatus({
+      action, currentStatus: row.status, recordAtCurrentStage: isRecordStage,
+      requiresHr, requiresExecutive: flowSnapshot?.executive === true,
+    })
     const [update] = await conn.execute<any>(
       `UPDATE employee_requests SET status = ?, rejected_stage = ?, rejection_note = ?,
               last_rejected_at = IF(? = 'reject', CURRENT_TIMESTAMP, last_rejected_at),
@@ -1816,7 +1866,7 @@ async function decide(req: Request, res: Response, action: 'approve' | 'reject')
     if (action === 'approve' && req.body?.rememberSignature === true && signatureFileId !== null) {
       await rememberUserSignature(conn, me, signatureFileId)
     }
-    await notify(conn, [row.employee_user_id], id, next === 'approved' ? 'approved' : next === 'pending_hr' ? 'forwarded_to_hr' : 'forwarded_to_exec')
+    const emailNotificationIds = await notify(conn, [row.employee_user_id], id, next === 'approved' ? 'approved' : next === 'pending_hr' ? 'forwarded_to_hr' : action === 'reject' ? 'rejected' : 'forwarded_to_exec')
     // ไม่อนุมัติ → ย้ายไฟล์ใบรับรองแพทย์ไปโฟลเดอร์พัก เก็บไว้อีก 30 วันก่อนลบจริง
     let certificatePaths: string[] = []
     let supportingDocumentsToDispose: Array<{ id: number; storage_path: string }> = []
@@ -1856,14 +1906,19 @@ async function decide(req: Request, res: Response, action: 'approve' | 'reject')
     if (next === 'pending_exec') {
       // ขั้น executive: แจ้งผู้ประกอบการที่กำหนดเอง (ถ้ามี) หรือทุกคนผู้ประกอบการ
       const execId = Number(row.executive_user_id ?? 0)
-      await notify(conn, execId ? [execId] : await findExecUserIds(conn, companyId), id, 'submitted')
+      emailNotificationIds.push(...(await notify(conn, execId ? [execId] : await findExecUserIds(conn, companyId), id, 'submitted', 'executive')))
     }
     if (next === 'pending_hr') {
       // ขั้น HR: แจ้งทุกคนใน HR Div. (ยกเว้นผู้ยื่น) — ใครอนุมัติก็ได้; ถ้าไม่มี HR คนอื่น fallback executive/admin
       const hrRecipients = await findHrUserIds(conn, companyId, row.employee_user_id)
-      await notify(conn, hrRecipients.length ? hrRecipients : await findExecUserIds(conn, companyId), id, 'submitted')
+      emailNotificationIds.push(...(await notify(conn, hrRecipients.length ? hrRecipients : await findExecUserIds(conn, companyId), id, 'submitted', 'hr')))
     }
+    await conn.execute(
+      `UPDATE employee_request_email_approval_tokens SET revoked_at = CURRENT_TIMESTAMP
+        WHERE request_id = ? AND revoked_at IS NULL`, [id],
+    )
     await conn.commit()
+    await deliverNotificationsSafely(emailNotificationIds)
     // ย้ายไฟล์จริงไปโฟลเดอร์พักหลัง commit DB สำเร็จ (ถ้าย้ายไม่ได้ก็ไม่กระทบธุรกรรม)
     // เปลี่ยนชื่อไฟล์ + stored_name ใน DB ด้วย เพื่อไม่ให้ชน unique key กับไฟล์อัปโหลดใหม่ที่ใช้ชื่อเดิม
     const disposalPaths: string[] = []
@@ -1894,7 +1949,7 @@ async function decide(req: Request, res: Response, action: 'approve' | 'reject')
       action: action === 'approve' ? 'approved' : 'rejected',
       entityType: 'employee_request',
       entityId: id,
-      details: { requestNo: row.request_no, kind: row.kind, status: next, stage },
+      details: { requestNo: row.request_no, kind: row.kind, status: next, stage, channel: emailContext ? 'email' : 'web' },
       ipAddress: req.ip,
     })
     res.json({ id, status: next })
@@ -1907,6 +1962,21 @@ async function decide(req: Request, res: Response, action: 'approve' | 'reject')
 }
 export const approve = (req: Request, res: Response) => decide(req, res, 'approve')
 export const reject = (req: Request, res: Response) => decide(req, res, 'reject')
+
+export async function confirmEmailApproval(input: { token: string; action: ApprovalAction; note?: string }) {
+  const emailContext = await inspectEmailApprovalToken(input.token, input.action)
+  if (!emailContext) throw httpError(404, 'ลิงก์อนุมัติไม่ถูกต้อง หมดอายุ หรือไม่มีสิทธิ์')
+  const note = nz(input.note)
+  if (input.action === 'reject' && !note) throw httpError(400, 'กรุณาระบุเหตุผลที่ไม่อนุมัติ')
+  const request = {
+    params: { id: String(emailContext.requestId) }, body: { note }, user: emailContext.actor, ip: null,
+  } as unknown as Request
+  let responseBody: { id: number; status: string } | null = null
+  const response = { json: (body: { id: number; status: string }) => { responseBody = body; return response } } as unknown as Response
+  await decide(request, response, input.action, emailContext)
+  if (!responseBody) throw httpError(500, 'ไม่สามารถบันทึกผลการพิจารณาได้')
+  return responseBody
+}
 
 export async function cancel(req: Request, res: Response) {
   needDocumentModule(req)
@@ -1968,6 +2038,10 @@ export async function cancel(req: Request, res: Response) {
     [id, companyId, before.status],
   )
   if (!result.affectedRows) throw httpError(409, 'เอกสารมีการเปลี่ยนสถานะแล้ว กรุณารีเฟรชก่อนยกเลิก')
+  await db.execute(
+    `UPDATE employee_request_email_approval_tokens SET revoked_at = CURRENT_TIMESTAMP
+      WHERE request_id = ? AND revoked_at IS NULL`, [id],
+  )
   await notify(db as any, cancelRecipients.filter((userId) => userId !== me), id, 'cancelled')
   // ยกเลิกแล้ว → ย้ายไฟล์ใบรับรองแพทย์ไปโฟลเดอร์พัก เก็บไว้อีก 30 วันก่อนลบจริง
   let disposalPaths: string[] = []

@@ -1,8 +1,5 @@
 import { useEffect, useState } from 'react'
 import LoginPage from './features/auth/page'
-// ⚠️ หน้ารีเซ็ทรหัสผ่านแบบไม่ตรวจสอบตัวตน (ใช้เพื่อการทดสอบเท่านั้น — ต้องลบก่อนขึ้น production)
-import ResetPasswordPage from './features/auth/reset-password-page'
-// -----------------------------------------
 import { setCurrentLanguage } from './components/toast-provider'
 import { useAuth } from './features/auth/hooks/use-auth'
 import Sidebar from './layout/sidebar'
@@ -13,6 +10,9 @@ import type { AuthUser } from './features/auth/types/auth.types'
 import type { PageKey } from './services/routes/pageTypes'
 import { canViewDepartmentModule } from './features/auth/permissions'
 import { SystemLoading } from './components/system-loading'
+import EmailApprovalPage from './features/doc/email-approval-page'
+import ForgotPasswordPage from './features/auth/forgot-password-page'
+import ResetPasswordPage from './features/auth/reset-password-page'
 
 const pathByPage: Record<PageKey, string> = {
   dashboard: '/dashboard',
@@ -23,7 +23,6 @@ const pathByPage: Record<PageKey, string> = {
   report: '/documents/report',
   'settings-user': '/settings/users',
   'settings-user-access': '/settings/user-access',
-  'settings-reset-password': '/settings/reset-password',
   'settings-roles': '/settings/access/roles',
   'settings-departments': '/settings/access/departments',
   'settings-permissions': '/settings/access/permissions',
@@ -53,7 +52,6 @@ const moduleByPage: Record<PageKey, string> = {
   report: 'report',
   'settings-user': 'users',
   'settings-user-access': 'users',
-  'settings-reset-password': 'users',
   'settings-roles': 'roles',
   'settings-departments': 'departments',
   'settings-permissions': 'permissions',
@@ -77,7 +75,6 @@ const moduleByPage: Record<PageKey, string> = {
 const pageOrder = Object.keys(pathByPage) as PageKey[]
 
 function canAccessPage(user: AuthUser, page: PageKey) {
-  if (page === 'settings-reset-password' && !user.isSystemAdmin) return false
   return canViewDepartmentModule(user, moduleByPage[page])
 }
 
@@ -100,15 +97,8 @@ function pathMatchesPage(pathname: string, page: PageKey) {
     || (page === 'projects-cm' && /^\/projects\/cm\/[A-Za-z0-9_-]+$/.test(normalized))
 }
 
-export default function App() {
+function AuthenticatedApp() {
   const { user, isLoading, logout } = useAuth()
-  // หน้ารีเซ็ทรหัสผ่านแบบไม่ตรวจสอบตัวตน (ทดสอบเท่านั้น) — /reset-password
-  const [showResetPassword, setShowResetPassword] = useState(() => window.location.pathname === '/reset-password')
-  useEffect(() => {
-    const onPop = () => setShowResetPassword(window.location.pathname === '/reset-password')
-    window.addEventListener('popstate', onPop)
-    return () => window.removeEventListener('popstate', onPop)
-  }, [])
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [language, setLanguage] = useState<'th' | 'en'>('th')
@@ -153,17 +143,6 @@ export default function App() {
     return <SystemLoading language={language} logoUrl={user?.company?.logoUrl} />
   }
 
-  if (showResetPassword) {
-    return (
-      <ResetPasswordPage
-        translations={translations}
-        language={language}
-        onLanguageToggle={() => setLanguage((value) => (value === 'th' ? 'en' : 'th'))}
-        onBackToLogin={() => { window.history.pushState({}, '', '/login'); setShowResetPassword(false) }}
-      />
-    )
-  }
-
   if (!user) {
     return (
       <LoginPage
@@ -186,4 +165,11 @@ export default function App() {
       </main>
     </div>
   </div>
+}
+
+export default function App() {
+  if (window.location.hash.startsWith('#email-approval/')) return <EmailApprovalPage />
+  if (window.location.hash.startsWith('#password-reset/')) return <ResetPasswordPage />
+  if (window.location.pathname === '/forgot-password') return <ForgotPasswordPage />
+  return <AuthenticatedApp />
 }

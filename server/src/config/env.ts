@@ -19,6 +19,16 @@ export const env = {
   port: integer(process.env.PORT, 3000),
   host: process.env.HOST ?? '127.0.0.1',
   projectPublicIdSecret: process.env.PROJECT_PUBLIC_ID_SECRET ?? '',
+  appUrl: process.env.APP_URL ?? '',
+  smtp: {
+    host: process.env.SMTP_HOST ?? '',
+    port: integer(process.env.SMTP_PORT, 465),
+    secure: boolean(process.env.SMTP_SECURE, true),
+    user: process.env.SMTP_USER ?? '',
+    password: process.env.SMTP_PASS ?? '',
+    fromName: process.env.SMTP_FROM_NAME ?? 'Boswell DMS',
+    fromEmail: process.env.SMTP_FROM_EMAIL ?? '',
+  },
   db: {
     host: process.env.DB_HOST ?? '127.0.0.1',
     port: integer(process.env.DB_PORT, 3306),

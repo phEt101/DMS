@@ -53,6 +53,7 @@ export default function ReportPage({ translations, language }: { translations: T
   const [error, setError] = useState('')
   const [confirmExport, setConfirmExport] = useState<ExportKind | null>(null)
   const [exporting, setExporting] = useState<ExportKind | null>(null)
+  const [printing, setPrinting] = useState(false)
   const { showToast } = useToast()
   const isPrivileged = Boolean(user?.isSystemAdmin)
     || (user?.department ?? '').trim().toLowerCase() === 'hr div.'
@@ -126,6 +127,34 @@ export default function ReportPage({ translations, language }: { translations: T
     copy, language, employeeName, from: reportFrom, to: reportTo, rows, submitterSignature,
   }), [copy, language, employeeName, reportFrom, reportTo, rows, submitterSignature])
 
+  /** พิมพ์จากหน้าจอจริง (เหมือนสมุดบันทึกการลา) ให้ print CSS ใน outing-report.css เลือกเฉพาะแผ่นรายงาน */
+  const handlePrint = () => {
+    const sheetsEl = document.querySelector<HTMLElement>('.outing-report-sheets')
+    if (!sheetsEl) return
+    setPrinting(true)
+
+    // ถ้ามีรูปลายเซ็นที่เป็น blob URL ให้แปลงเป็น data URL ก่อน ดูรูปไม่หายเมื่อพิมพ์
+    const loadImages = Array.from(sheetsEl.querySelectorAll<HTMLImageElement>('img')).map(async (img) => {
+      if (img.src && img.src.startsWith('blob:')) {
+        try {
+          const response = await fetch(img.src)
+          const blob = await response.blob()
+          img.src = await new Promise<string>((resolve) => {
+            const reader = new FileReader()
+            reader.onloadend = () => resolve(String(reader.result ?? ''))
+            reader.readAsDataURL(blob)
+          })
+        } catch {
+          // ใช้ src เดิมต่อไปถ้าแปลงไม่สำเร็จ
+        }
+      }
+    })
+
+    void Promise.all(loadImages).then(() => {
+      window.print()
+    }).finally(() => setPrinting(false))
+  }
+
   const runExport = async (kind: ExportKind | null = confirmExport) => {
     setConfirmExport(null)
     if (!kind) return
@@ -143,7 +172,7 @@ export default function ReportPage({ translations, language }: { translations: T
   }
 
   const filterUserId = employeeId || String(user?.id ?? '')
-  const busy = exporting !== null
+  const busy = exporting !== null || printing
 
   return <section className="feature-page feature-page--wide outing-report-page">
     <header className="users-header outing-report-header">
@@ -188,7 +217,7 @@ export default function ReportPage({ translations, language }: { translations: T
         <button type="button" className="is-excel" disabled={busy} onClick={() => setConfirmExport('excel')}>{copy.exportExcel}</button>
         <button type="button" className="is-word" disabled={busy} onClick={() => setConfirmExport('word')}>{copy.exportWord}</button>
         <button type="button" className="is-pdf" disabled={busy} onClick={() => setConfirmExport('pdf')}>{copy.exportPdf}</button>
-        <button type="button" className="is-print" disabled={busy} onClick={() => window.print()}>{copy.print}</button>
+        <button type="button" className="is-print" disabled={busy} onClick={handlePrint}>{copy.print}</button>
       </div>}
     </form>
     <p className="outing-report-hint">{copy.signatureHint}</p>

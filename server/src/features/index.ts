@@ -5,7 +5,6 @@ import { Router } from "express";
 import { authRouter } from "./auth/routes/auth.routes.js";
 import { activityRouter } from "./settings/activity/routes/activity.routes.js";
 import { sessionsRouter } from "./settings/sessions/routes/sessions.routes.js";
-import { appSettingsRouter } from "./settings/app-settings/routes/app-settings.routes.js";
 import { dashboardRouter } from "./dashboard/routes/dashboard.routes.js";
 import { projectsRouter } from "./projects/routes/projects.routes.js";
 import { projectTypesRouter } from "./projects/routes/project-types.routes.js";
@@ -26,6 +25,7 @@ import { payslipsRouter } from "./payslips/routes/payslips.routes.js";
 import { announcementsRouter } from "./announcements/routes/announcements.routes.js";
 import { asyncHandler } from "../middleware/errors.js";
 import { requireAuth } from "./auth/middleware/require-auth.middleware.js";
+import { emailApprovalRouter } from './email/routes/email-approval.routes.js'
 
 export const apiRouter = Router();
 apiRouter.use("/health", healthRouter);
@@ -44,6 +44,8 @@ apiRouter.get("/branding/:file", (req, res) => {
   res.sendFile(resolved);
 });
 apiRouter.use("/auth", authRouter);
+// One-time email approvals use bearer tokens in POST bodies and do not require a DMS session.
+apiRouter.use('/email-approval', emailApprovalRouter)
 
 apiRouter.use(asyncHandler(requireAuth));
 
@@ -65,6 +67,5 @@ apiRouter.use("/permissions/modules", modulesRouter);
 apiRouter.use("/permissions", permissionsRouter);
 apiRouter.use("/activity", activityRouter);
 apiRouter.use("/sessions", sessionsRouter);
-apiRouter.use("/app-settings", appSettingsRouter);
 apiRouter.use("/dashboard", dashboardRouter);
 apiRouter.use("/reports", reportsRouter);

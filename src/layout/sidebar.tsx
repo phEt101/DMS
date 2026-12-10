@@ -57,7 +57,6 @@ type SidebarItem =
   | "report"
   | "settings-user"
   | "settings-user-access"
-  | "settings-reset-password"
   | "settings-roles"
   | "settings-departments"
   | "settings-permissions"
@@ -271,7 +270,6 @@ export default function Sidebar({
     isAdminUser(user)
   );
   const canViewActivity = Boolean(user && canViewModule(user, "activity_logs"));
-  const canManageResetPassword = Boolean(user?.isSystemAdmin);
   const hasSettingsItems = canViewUsers || canViewUserAccess || accessItems.length > 0 || canViewActivity;
   const hasActiveSettingsItem = activeItem.startsWith("settings-");
   const hasActiveAccessItem = accessItems.some((item) => item.key === activeItem);
@@ -535,13 +533,6 @@ if (item.key === "documents") {
                 >
                   <Icon name="user" />
                   <span>{sidebarTranslations.userAccess}</span>
-                </button>}
-                {canManageResetPassword && <button
-                  className={`nav-item nav-button ${activeItem === "settings-reset-password" ? "is-active" : ""}`}
-                  onClick={() => onNavigate?.("settings-reset-password")}
-                >
-                  <FaKey className="nav-icon" size={17} aria-hidden="true" />
-                  <span>รีเซ็ทรหัสผ่าน</span>
                 </button>}
                 {accessItems.length > 0 && <button
                   className={`nav-item nav-button access-toggle ${hasActiveAccessItem ? "has-active-child" : ""}`}
