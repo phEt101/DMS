@@ -7,12 +7,12 @@ export class ApiError extends Error {
   constructor(message: string, public status: number, public errors?: Array<{ key: string; params?: Record<string, string | number> }>) { super(message) }
 }
 
-async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function call<T>(path: string, init: RequestInit = {}, companyId?: number): Promise<T> {
   const isFormData = init.body instanceof FormData
   const response = await fetch(apiUrl(`${BASE}${path}`), {
     credentials: 'include',
     ...init,
-    headers: { ...managementCompanyHeaders(), ...(init.body && !isFormData ? { 'Content-Type': 'application/json' } : {}), ...init.headers },
+    headers: { ...managementCompanyHeaders(companyId), ...(init.body && !isFormData ? { 'Content-Type': 'application/json' } : {}), ...init.headers },
   })
   if (response.status === 204) return undefined as T
   const json = await response.json().catch(() => ({}))
@@ -109,15 +109,15 @@ export const cancelRequest = (id: number) => call<{ id: number; status: 'cancell
 export const updateLeaveDates = (id: number, data: { from: string; to: string; note?: string }) =>
   call<{ id: number; from: string; to: string; days: number }>(`/${id}/leave-dates`, { method: 'PUT', body: JSON.stringify(data) })
 export const validateRequestDryRun = (kind: DocKind, values: FormValues) => call<{ checks: ApiCheck[] }>('/validate', body({ kind, values: apiValues(values) }))
-export const listNotifications = () => call<ApiNotification[]>('/notifications')
-export const markNotificationsRead = (id?: number) => call<void>('/notifications/read', body(id === undefined ? {} : { id }))
+export const listNotifications = (companyId?: number) => call<ApiNotification[]>('/notifications', {}, companyId)
+export const markNotificationsRead = (id?: number, companyId?: number) => call<void>('/notifications/read', body(id === undefined ? {} : { id }), companyId)
 export const getPolicy = () => call<ApiPolicy>('/policy')
 export const listPolicyYears = () => call<ApiPolicyYear[]>('/policy-years')
 export const savePolicy = (policy: Omit<ApiPolicy, 'id' | 'expiryDate'>) => call<ApiPolicy>('/policy', { method: 'PUT', body: JSON.stringify(policy) })
 export const getMySignature = () => call<{ signature: string }>('/signature/me')
 export const listPeople = () => call<ApiPerson[]>('/people')
 export type ApiBadges = { pendingApproval: number; unreadNotifications: number }
-export const getBadges = () => call<ApiBadges>('/badges')
+export const getBadges = (companyId?: number) => call<ApiBadges>('/badges', {}, companyId)
 // ---------- กำหนดสิทธิ์ในการยื่นเอกสาร (Flow Rules) ----------
 export type ApiFlowRule = {
   id: number; scope: 'department' | 'role'; departmentId: number | null; roleId: number | null; kind: string;

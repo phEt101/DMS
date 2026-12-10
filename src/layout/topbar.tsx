@@ -26,6 +26,8 @@ import { useErrorToast } from "../components/toast-provider";
 
 type TopbarNotification = {
   id: string
+  companyId?: number
+  companyName?: string
   notificationId?: number
   documentId?: number
   announcementId?: number
@@ -39,6 +41,16 @@ type TopbarNotification = {
 }
 const OPEN_DOCUMENT_KEY = "dms-open-doc";
 const OPEN_ANNOUNCEMENT_KEY = "dms-open-announcement";
+type TopbarCompany = Pick<Company, "id" | "name" | "logoUrl" | "isActive">;
+
+function notificationCompaniesFor(user: AuthUser) {
+  const companies = user.availableCompanies?.length
+    ? user.availableCompanies
+    : user.company ? [user.company] : []
+  const byId = new Map(companies.map((company) => [Number(company.id), { id: Number(company.id), name: company.name }]))
+  if (user.company) byId.set(Number(user.company.id), { id: Number(user.company.id), name: user.company.name })
+  return [...byId.values()]
+}
 
 // เสียงแจ้งเตือน (สร้างด้วย Web Audio API — ไม่ต้องมีไฟล์เสียง)
 let notificationSoundCtx: AudioContext | null = null;
@@ -80,9 +92,11 @@ function readTopbarNotifications(): MockTopbarNotification[] {
 }
 
 // แปลงแจ้งเตือนจาก API ให้เป็นรูปแบบที่ topbar ใช้ (เหมือนหน้าจอการแจ้งเตือน)
-function mapApiNotifications(rows: Awaited<ReturnType<typeof listNotifications>>): TopbarNotification[] {
+function mapApiNotifications(rows: Awaited<ReturnType<typeof listNotifications>>, company: { id: number; name: string }): TopbarNotification[] {
   return rows.map((row) => ({
-    id: `document-${row.notificationId}`,
+    id: `${company.id}-document-${row.notificationId}`,
+    companyId: company.id,
+    companyName: company.name,
     notificationId: row.notificationId,
     documentId: row.id,
     title: `${row.employeeName} · ${row.requestNo}`,
@@ -96,12 +110,15 @@ function mapTaxCertificateNotifications(
   rows: Awaited<ReturnType<typeof listTaxCertificateNotifications>>,
   language: "th" | "en",
   copy: { taxNotificationTitle: string; taxNotificationBody: string },
+  company: { id: number; name: string },
 ): TopbarNotification[] {
   const yearLabel = (year: number) => new Intl.DateTimeFormat(language === "th" ? "th-TH" : "en-US", { year: "numeric" }).format(new Date(year, 0, 1))
   const fill = (template: string, values: Record<string, string>) =>
     template.replace(/\{(\w+)\}/g, (_match, key: string) => values[key] ?? "")
   return rows.map((row) => ({
-    id: `tax-certificate-${row.notificationId}`,
+    id: `${company.id}-tax-certificate-${row.notificationId}`,
+    companyId: company.id,
+    companyName: company.name,
     taxCertificateNotificationId: row.notificationId,
     taxCertificateId: row.taxCertificateId,
     title: fill(copy.taxNotificationTitle, { name: row.employeeName }),
@@ -125,9 +142,12 @@ function formatNotificationDate(value: string, language: "th" | "en"): string {
 function mapAnnouncementNotifications(
   rows: Awaited<ReturnType<typeof listAnnouncementNotifications>>,
   labels: Record<AnnouncementCategory, string>,
+  company: { id: number; name: string },
 ): TopbarNotification[] {
   return rows.data.map((row) => ({
-    id: `announcement-${row.id}`,
+    id: `${company.id}-announcement-${row.id}`,
+    companyId: company.id,
+    companyName: company.name,
     announcementId: row.id,
     title: row.title,
     body: row.summary || labels[row.category],
@@ -181,7 +201,7 @@ export default function Topbar({
   const [dbNotifications, setDbNotifications] = useState<TopbarNotification[] | null>(null);
   const [mockNotifications, setMockNotifications] = useState(readTopbarNotifications);
   const [dbBadge, setDbBadge] = useState(0);
-  const [companies, setCompanies] = useState<Company[]>([]);
+  const [companies, setCompanies] = useState<TopbarCompany[]>([]);
   const [companyError, setCompanyError] = useState("");
   const [companyPickerOpen, setCompanyPickerOpen] = useState(false);
   const companyPickerRef = useRef<HTMLDivElement>(null);
@@ -256,41 +276,40 @@ export default function Topbar({
   // โหลดแจ้งเตือนจริงจาก DB (ตอนเปิด dropdown และ poll ทุก 30 วินาที)
   const prevUnreadRef = useRef<number | null>(null);
   const loadDbNotifications = async () => {
-    const [documentsResult, announcementsResult, taxCertificatesResult, badgesResult] = await Promise.allSettled([
-      listNotifications(),
-      listAnnouncementNotifications(),
-      listTaxCertificateNotifications(),
-      getBadges(),
+    const companies = notificationCompaniesFor(user)
+    const companyResults = await Promise.all(companies.map(async (company) => {
+      const [documentsResult, announcementsResult, taxCertificatesResult, badgesResult] = await Promise.allSettled([
+        listNotifications(company.id),
+        listAnnouncementNotifications(company.id),
+        listTaxCertificateNotifications(company.id),
+        getBadges(company.id),
+      ])
+      const documents = documentsResult.status === "fulfilled" ? mapApiNotifications(documentsResult.value, company) : []
+      const announcementRows = announcementsResult.status === "fulfilled"
+        ? mapAnnouncementNotifications(announcementsResult.value, translations.features.announcements.categories, company)
+        : []
+      const taxCertificateRows = taxCertificatesResult.status === "fulfilled"
+        ? mapTaxCertificateNotifications(taxCertificatesResult.value, language, translations.features.payslips, company)
+        : []
+      const hasData = documentsResult.status === "fulfilled" || announcementsResult.status === "fulfilled" || taxCertificatesResult.status === "fulfilled"
+      const documentUnread = badgesResult.status === "fulfilled"
+        ? badgesResult.value.unreadNotifications
+        : documents.filter((notification) => !notification.read).length + taxCertificateRows.filter((notification) => !notification.read).length
+      const announcementUnread = announcementsResult.status === "fulfilled"
+        ? announcementsResult.value.unreadCount
+        : announcementRows.filter((notification) => !notification.read).length
+      return { documents, announcementRows, taxCertificateRows, hasData, hasBadge: badgesResult.status === "fulfilled", documentUnread, announcementUnread }
+    }))
+    const allNotifications = companyResults.flatMap(({ documents, announcementRows, taxCertificateRows }) => [
+      ...documents, ...announcementRows, ...taxCertificateRows,
     ])
-    const documents = documentsResult.status === "fulfilled" ? mapApiNotifications(documentsResult.value) : []
-    const announcementRows = announcementsResult.status === "fulfilled"
-      ? mapAnnouncementNotifications(
-          announcementsResult.value,
-          translations.features.announcements.categories,
-        )
-      : []
-    const taxCertificateRows = taxCertificatesResult.status === "fulfilled"
-      ? mapTaxCertificateNotifications(
-          taxCertificatesResult.value,
-          language,
-          translations.features.payslips,
-        )
-      : []
-
-    if (documentsResult.status === "fulfilled" || announcementsResult.status === "fulfilled" || taxCertificatesResult.status === "fulfilled") {
-      setDbNotifications([...documents, ...announcementRows, ...taxCertificateRows].sort((left, right) => (
+    if (companyResults.some((result) => result.hasData) || companies.length === 0) {
+      setDbNotifications(allNotifications.sort((left, right) => (
         new Date(right.date).getTime() - new Date(left.date).getTime()
       )))
     }
-
-    const documentUnread = badgesResult.status === "fulfilled"
-      ? badgesResult.value.unreadNotifications
-      : documents.filter((notification) => !notification.read).length + taxCertificateRows.filter((notification) => !notification.read).length
-    const announcementUnread = announcementsResult.status === "fulfilled"
-      ? announcementsResult.value.unreadCount
-      : announcementRows.filter((notification) => !notification.read).length
-    if (documentsResult.status === "fulfilled" || badgesResult.status === "fulfilled" || announcementsResult.status === "fulfilled" || taxCertificatesResult.status === "fulfilled") {
-      const totalUnread = documentUnread + announcementUnread
+    if (companyResults.some((result) => result.hasData || result.hasBadge)) {
+      const totalUnread = companyResults.reduce((total, result) => total + result.documentUnread + result.announcementUnread, 0)
       setDbBadge(totalUnread)
       // เสียงแจ้งเตือน: ดังเฉพาะเมื่อจำนวนที่ยังไม่อ่านเพิ่มขึ้น (ข้ามครั้งแรกหลังโหลดหน้า)
       const prev = prevUnreadRef.current
@@ -321,8 +340,8 @@ export default function Topbar({
       window.removeEventListener('focus', onVisible)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [language]);
-  useEffect(() => { if (notificationsOpen) { setBellPing(false); loadDbNotifications(); } }, [notificationsOpen]);
+  }, [language, availableCompaniesSignature, user.company?.id]);
+  useEffect(() => { if (notificationsOpen) { setBellPing(false); loadDbNotifications(); } }, [notificationsOpen, availableCompaniesSignature, user.company?.id, language]);
 
   // ปิด dropdown เลือกบริษัทเมื่อคลิกนอกเมนูหรือกด Esc
   useEffect(() => {
@@ -369,45 +388,55 @@ export default function Topbar({
   const unreadCount = dbNotifications !== null ? dbBadge : (dbBadge || mockNotifications.filter((notification) => !notification.read).length);
   const markAllNotificationsRead = () => {
     if (dbNotifications !== null) {
-      const pending: Promise<unknown>[] = [
-        markNotificationsRead(),
-        markTaxCertificateNotificationsRead(),
-        markAllAnnouncementNotificationsRead(),
-      ]
+      const pending = notificationCompaniesFor(user).flatMap((company) => [
+        markNotificationsRead(undefined, company.id),
+        markTaxCertificateNotificationsRead(undefined, company.id),
+        markAllAnnouncementNotificationsRead(company.id),
+      ])
       void Promise.allSettled(pending).then(() => loadDbNotifications())
       return
     }
     setMockNotifications((current) => current.map((notification) => ({ ...notification, read: true })));
   };
   // คลิกแจ้งเตือน: อ่านแล้ว → เปิดหน้ารายละเอียดเอกสารหรือประกาศที่เกี่ยวข้อง
-  const openNotificationsPage = (notification?: TopbarNotification) => {
+  const openNotificationsPage = async (notification?: TopbarNotification) => {
     let targetPage: PageKey = "documents-notifications"
     if (notification) {
       if (notification.announcementId) {
         targetPage = "announcements"
         sessionStorage.setItem(OPEN_ANNOUNCEMENT_KEY, String(notification.announcementId))
-        window.dispatchEvent(new Event("dms:open-announcement"))
-        void markAnnouncementRead(notification.announcementId).then(() => {
-          loadDbNotifications()
-          window.dispatchEvent(new Event("dms:announcement-data-changed"))
-        }).catch(() => {});
+        try { await markAnnouncementRead(notification.announcementId, notification.companyId) } catch { /* เปิดรายการได้แม้อ่านสถานะไม่สำเร็จ */ }
       } else if (notification.taxCertificateNotificationId !== undefined) {
         targetPage = "documents-payslips"
         sessionStorage.setItem(OPEN_TAX_CERTIFICATES_KEY, "1")
-        window.dispatchEvent(new Event("dms:open-tax-certificates"))
-        void markTaxCertificateNotificationsRead(notification.taxCertificateNotificationId).then(loadDbNotifications).catch(() => {});
+        try { await markTaxCertificateNotificationsRead(notification.taxCertificateNotificationId, notification.companyId) } catch { /* เปิดรายการได้แม้อ่านสถานะไม่สำเร็จ */ }
       } else if (notification.notificationId !== undefined) {
-        void markNotificationsRead(notification.notificationId).then(loadDbNotifications).catch(() => {});
+        try { await markNotificationsRead(notification.notificationId, notification.companyId) } catch { /* เปิดรายการได้แม้อ่านสถานะไม่สำเร็จ */ }
       } else if (notification.mockId !== undefined) {
         setMockNotifications((current) => current.map((item) => item.id === notification.mockId ? { ...item, read: true } : item));
       }
       if (notification.documentId) {
         sessionStorage.setItem(OPEN_DOCUMENT_KEY, String(notification.documentId));
-        // ถ้าอยู่หน้าเอกสารอยู่แล้ว component ไม่ re-mount → ยิง event ให้เปิดรายละเอียดทันที
-        window.dispatchEvent(new Event("dms:open-doc"));
       }
     }
     setNotificationsOpen(false);
+    if (notification?.companyId && notification.companyId !== user.company?.id) {
+      setManagementCompanyId(notification.companyId)
+      const targetPath = targetPage === "announcements" ? "/announcements"
+        : targetPage === "documents-payslips" ? "/documents/payslips" : "/documents/notifications"
+      window.location.assign(targetPath)
+      return
+    }
+    if (notification?.announcementId) {
+      window.dispatchEvent(new Event("dms:open-announcement"))
+      window.dispatchEvent(new Event("dms:announcement-data-changed"))
+    } else if (notification?.taxCertificateNotificationId !== undefined) {
+      window.dispatchEvent(new Event("dms:open-tax-certificates"))
+    } else if (notification?.documentId) {
+      // ถ้าอยู่หน้าเอกสารอยู่แล้ว component ไม่ re-mount → ยิง event ให้เปิดรายละเอียดทันที
+      window.dispatchEvent(new Event("dms:open-doc"))
+    }
+    if (notification) void loadDbNotifications()
     onNavigate?.(targetPage);
   };
 
@@ -532,7 +561,7 @@ export default function Topbar({
           </button>
           {notificationsOpen && <section className="topbar-notifications" id="topbar-notifications-panel" aria-label={topbarTranslations.notifications}>
             <header><strong>{isThai ? "การแจ้งเตือน" : "Notifications"}</strong><button type="button" onClick={markAllNotificationsRead}>{isThai ? "อ่านทั้งหมด" : "Mark all read"}</button></header>
-            <div className="topbar-notification-list">{notifications.length === 0 ? <p className="topbar-notification-empty">{isThai ? "ไม่มีการแจ้งเตือน" : "No notifications"}</p> : notifications.map((notification) => <button type="button" key={notification.id} className={`topbar-notification ${notification.read ? "" : "is-unread"}`} onClick={() => openNotificationsPage(notification)}><span className="topbar-notification-mark" aria-hidden="true" /><span className="topbar-notification-copy"><strong>{notification.title}</strong><small>{notification.body}</small><time>{formatNotificationDate(notification.date, language)}</time></span></button>)}</div>
+            <div className="topbar-notification-list">{notifications.length === 0 ? <p className="topbar-notification-empty">{isThai ? "ไม่มีการแจ้งเตือน" : "No notifications"}</p> : notifications.map((notification) => <button type="button" key={notification.id} className={`topbar-notification ${notification.read ? "" : "is-unread"}`} onClick={() => openNotificationsPage(notification)}><span className="topbar-notification-mark" aria-hidden="true" /><span className="topbar-notification-copy"><strong>{notification.title}</strong>{notification.companyName && <small className="topbar-notification-company">{notification.companyName}</small>}<small>{notification.body}</small><time>{formatNotificationDate(notification.date, language)}</time></span></button>)}</div>
             <button type="button" className="topbar-notifications-all" onClick={() => openNotificationsPage()}>{isThai ? "ดูการแจ้งเตือนทั้งหมด" : "View all notifications"}</button>
           </section>}
         </div>

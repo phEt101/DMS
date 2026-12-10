@@ -1,4 +1,4 @@
-import { apiUrlWithManagementCompany, request } from '../../../../services/api'
+import { apiUrlWithManagementCompany, managementCompanyHeaders, request } from '../../../../services/api'
 
 export const OPEN_TAX_CERTIFICATES_KEY = 'dms-open-tax-certificates'
 
@@ -86,12 +86,12 @@ export async function listManagedTaxCertificates(year: number): Promise<ManagedT
   return ((await request(`/payslips/tax-certificates/manage?year=${year}`)) as { data: ManagedTaxCertificateRow[] }).data
 }
 
-export async function listTaxCertificateNotifications(): Promise<TaxCertificateNotification[]> {
-  return ((await request('/payslips/tax-certificates/notifications')) as { data: TaxCertificateNotification[] }).data
+export async function listTaxCertificateNotifications(companyId?: number): Promise<TaxCertificateNotification[]> {
+  return ((await request('/payslips/tax-certificates/notifications', { headers: managementCompanyHeaders(companyId) })) as { data: TaxCertificateNotification[] }).data
 }
 
-export async function markTaxCertificateNotificationsRead(id?: number): Promise<void> {
-  await request('/payslips/tax-certificates/notifications/read', { method: 'POST', body: JSON.stringify(id === undefined ? {} : { id }) })
+export async function markTaxCertificateNotificationsRead(id?: number, companyId?: number): Promise<void> {
+  await request('/payslips/tax-certificates/notifications/read', { method: 'POST', body: JSON.stringify(id === undefined ? {} : { id }), headers: managementCompanyHeaders(companyId) })
 }
 
 export async function uploadTaxCertificate(userId: number, year: number, file: File): Promise<void> {

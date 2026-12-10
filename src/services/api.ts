@@ -18,8 +18,8 @@ export function setManagementCompanyId(companyId: number | null): void {
 }
 
 /** Headers for API calls that use fetch directly instead of request(). */
-export function managementCompanyHeaders(): Record<string, string> {
-  const companyId = getManagementCompanyId()
+export function managementCompanyHeaders(companyIdOverride?: number): Record<string, string> {
+  const companyId = companyIdOverride ?? getManagementCompanyId()
   return companyId === null ? {} : { 'X-Management-Company-Id': String(companyId) }
 }
 
@@ -76,7 +76,9 @@ export function translateServerErrorMessage(message: unknown, language: 'th' | '
 
 export async function request(path: string, options: RequestInit = {}) {
   const headers = new Headers(options.headers)
-  for (const [key, value] of Object.entries(managementCompanyHeaders())) headers.set(key, value)
+  for (const [key, value] of Object.entries(managementCompanyHeaders())) {
+    if (!headers.has(key)) headers.set(key, value)
+  }
   let body: any = options.body
 
   // If body is present and is not FormData, treat it as JSON and stringify it.

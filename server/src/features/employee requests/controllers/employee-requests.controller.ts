@@ -1214,6 +1214,34 @@ async function buildContext(kind: Kind, v: Values, user: any, policy: Policy, to
   return ctx
 }
 
+async function submissionUserForCompany(companyId: number, userId: number, isSystemAdmin: boolean) {
+  const [rows] = await db.query<any[]>(
+    `SELECT u.id, u.name, cu.company_id, cu.department_id, cr.source_role_id AS role_id, cr.name AS role_name,
+            dep.name AS department_name, dep.name = 'HR Div.' AS isHrDept,
+            COALESCE(cu.sick_leave_days, 0) AS sick, COALESCE(cu.personal_leave_days, 0) AS personal,
+            COALESCE(cu.vacation_leave_days, 0) AS vacation
+       FROM users u
+       LEFT JOIN company_users cu ON cu.user_id = u.id AND cu.company_id = ? AND cu.membership_status = 'active'
+       LEFT JOIN company_user_roles cur ON cur.company_user_id = cu.id AND cur.company_id = cu.company_id
+       LEFT JOIN company_roles cr ON cr.id = cur.company_role_id AND cr.company_id = cu.company_id AND cr.is_active = 1 AND cr.deleted_at IS NULL
+       LEFT JOIN departments dep ON dep.id = cu.department_id AND dep.company_id = cu.company_id
+      WHERE u.id = ? AND u.is_active = 1 AND u.deleted_at IS NULL LIMIT 1`, [companyId, userId],
+  )
+  const user = rows[0]
+  if (!user || (!user.company_id && !isSystemAdmin)) return null
+  if (!user.company_id) {
+    // System admins can submit test requests in the selected company without creating a false employee membership.
+    Object.assign(user, {
+      company_id: companyId, department_id: null, department_name: null, role_id: null,
+      role_name: 'executive', isHrDept: 0, sick: 999, personal: 999, vacation: 999,
+    })
+  } else if (isSystemAdmin && (!user.role_name || String(user.role_name).trim().toLowerCase() === 'admin')) {
+    // An admin membership has no employee approval stage; route its test requests to the company's HR stage.
+    Object.assign(user, { role_id: null, role_name: 'executive', sick: 999, personal: 999, vacation: 999 })
+  }
+  return user
+}
+
 const oneOf = (value: unknown, allowed: string[], message: string) => {
   if (!allowed.includes(String(value))) throw httpError(400, message)
   return String(value)
@@ -1234,7 +1262,7 @@ export async function store(req: Request, res: Response) {
     if (uploadedCertificate) fs.rmSync(uploadedCertificate.path, { force: true })
     for (const file of uploadedSupportingDocuments) fs.rmSync(file.path, { force: true })
   }
-  need(req, PERM.submit)
+  if (!req.user!.isSystemAdmin) need(req, PERM.submit)
   const companyId = companyIdOf(req), me = req.user!.id, today = todayBangkok()
   const kind = req.body?.kind as Kind
   if (!KINDS.includes(kind)) throw httpError(400, 'ประเภทเอกสารไม่ถูกต้อง')
@@ -1284,18 +1312,7 @@ export async function store(req: Request, res: Response) {
   // ยื่นเอกสาร: ลายเซ็นเป็น optional — กดยืนยันโดยไม่เซ็นก็ได้ (บันทึกเป็น NULL)
   const signature = checkSignature(req.body?.signature, false)
 
-  const [userRows] = await db.query<any[]>(
-    `SELECT u.id, u.name, cu.company_id, cu.department_id, cr.source_role_id AS role_id, cr.name AS role_name,
-            dep.name AS department_name, dep.name = 'HR Div.' AS isHrDept,
-            COALESCE(cu.sick_leave_days, 0) AS sick, COALESCE(cu.personal_leave_days, 0) AS personal,
-            COALESCE(cu.vacation_leave_days, 0) AS vacation
-       FROM users u JOIN company_users cu ON cu.user_id = u.id AND cu.company_id = ? AND cu.membership_status = 'active'
-       JOIN company_user_roles cur ON cur.company_user_id = cu.id AND cur.company_id = cu.company_id
-       JOIN company_roles cr ON cr.id = cur.company_role_id AND cr.company_id = cu.company_id
-       LEFT JOIN departments dep ON dep.id = cu.department_id AND dep.company_id = cu.company_id
-       WHERE u.id = ? AND u.is_active = 1 AND u.deleted_at IS NULL LIMIT 1`, [companyId, me],
-  )
-  const user = userRows[0]
+  const user = await submissionUserForCompany(companyId, me, Boolean(req.user!.isSystemAdmin))
   if (!user) throw httpError(404, 'User not found')
 
   const policy = await loadPolicy(companyId, today)
@@ -1459,7 +1476,7 @@ export async function resubmit(req: Request, res: Response) {
       if (uploadedCertificate) fs.rmSync(uploadedCertificate.path, { force: true })
       for (const file of uploadedSupportingDocuments) fs.rmSync(file.path, { force: true })
     }
-    need(req, PERM.submit)
+    if (!req.user!.isSystemAdmin) need(req, PERM.submit)
     const id = idParam(req), companyId = companyIdOf(req), me = req.user!.id, today = todayBangkok()
     const kind = req.body?.kind as Kind
     if (!KINDS.includes(kind)) throw httpError(400, 'ประเภทเอกสารไม่ถูกต้อง')
@@ -1501,18 +1518,7 @@ export async function resubmit(req: Request, res: Response) {
     }
     const signature = checkSignature(req.body?.signature, false)
 
-    const [userRows] = await db.query<any[]>(
-      `SELECT u.id, u.name, cu.company_id, cu.department_id, cr.source_role_id AS role_id, cr.name AS role_name,
-              dep.name AS department_name, dep.name = 'HR Div.' AS isHrDept,
-              COALESCE(cu.sick_leave_days, 0) AS sick, COALESCE(cu.personal_leave_days, 0) AS personal,
-              COALESCE(cu.vacation_leave_days, 0) AS vacation
-         FROM users u JOIN company_users cu ON cu.user_id = u.id AND cu.company_id = ? AND cu.membership_status = 'active'
-         JOIN company_user_roles cur ON cur.company_user_id = cu.id AND cur.company_id = cu.company_id
-         JOIN company_roles cr ON cr.id = cur.company_role_id AND cr.company_id = cu.company_id
-         LEFT JOIN departments dep ON dep.id = cu.department_id AND dep.company_id = cu.company_id
-        WHERE u.id = ? AND u.is_active = 1 AND u.deleted_at IS NULL LIMIT 1`, [companyId, me],
-    )
-    const user = userRows[0]
+    const user = await submissionUserForCompany(companyId, me, Boolean(req.user!.isSystemAdmin))
     if (!user) throw httpError(404, 'User not found')
 
     const policy = await loadPolicy(companyId, today)
@@ -2101,20 +2107,14 @@ export async function cancel(req: Request, res: Response) {
 
 // ---------- Dry-run ตรวจเงื่อนไข (ให้ฟอร์มแสดง checklist สด) ----------
 export async function validate(req: Request, res: Response) {
-  need(req, PERM.submit)
+  if (!req.user!.isSystemAdmin) need(req, PERM.submit)
   const companyId = companyIdOf(req), today = todayBangkok()
   const kind = req.body?.kind as Kind
   if (!KINDS.includes(kind)) throw httpError(400, 'ประเภทเอกสารไม่ถูกต้อง')
   const raw = req.body?.values
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw httpError(400, 'ข้อมูลเอกสารไม่ถูกต้อง')
 
-  const [userRows] = await db.query<any[]>(
-    `SELECT u.id, cu.company_id, COALESCE(cu.sick_leave_days, 0) AS sick,
-            COALESCE(cu.personal_leave_days, 0) AS personal, COALESCE(cu.vacation_leave_days, 0) AS vacation
-       FROM users u JOIN company_users cu ON cu.user_id = u.id AND cu.company_id = ? AND cu.membership_status = 'active'
-      WHERE u.id = ? AND u.is_active = 1 AND u.deleted_at IS NULL LIMIT 1`, [companyId, req.user!.id],
-  )
-  const user = userRows[0]
+  const user = await submissionUserForCompany(companyId, req.user!.id, Boolean(req.user!.isSystemAdmin))
   if (!user) throw httpError(404, 'User not found')
 
   const policy = await loadPolicy(companyId, today)

@@ -290,7 +290,7 @@ export default function DocumentPage({ translations, view = 'all', language = 't
   const copy: any = useMemo(() => USE_DB ? { ...rawCopy, sampleDocuments: {}, sampleNotifications: {} } : rawCopy, [rawCopy])
   const { user } = useAuth()
   const hasDocumentPermission = (permissionName: string) => Boolean(user && hasPermission(user, permissionName))
-  const canSubmitDocuments = hasDocumentPermission('ยื่นเอกสาร')
+  const canSubmitDocuments = Boolean(user && (user.isSystemAdmin || hasPermission(user, 'ยื่นเอกสาร')))
   const canManagePolicy = hasDocumentPermission('จัดการนโยบายการลา')
   const canManageFlow = hasDocumentPermission('กำหนดขั้นตอนการยื่นเอกสาร')
   const canManageNotifications = hasDocumentPermission('จัดการการแจ้งเตือน')

@@ -29,12 +29,12 @@ export type AnnouncementList = { data: Announcement[]; unreadCount: number }
 export type AnnouncementNotification = Pick<Announcement, 'id' | 'title' | 'summary' | 'category' | 'publishedAt' | 'isRead'>
 export type AnnouncementNotificationList = { data: AnnouncementNotification[]; unreadCount: number }
 
-async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function call<T>(path: string, init: RequestInit = {}, companyId?: number): Promise<T> {
   const isFormData = init.body instanceof FormData
   const response = await fetch(apiUrl(`${BASE}${path}`), {
     credentials: 'include',
     ...init,
-    headers: { ...managementCompanyHeaders(), ...(init.body && !isFormData ? { 'Content-Type': 'application/json' } : {}), ...init.headers },
+    headers: { ...managementCompanyHeaders(companyId), ...(init.body && !isFormData ? { 'Content-Type': 'application/json' } : {}), ...init.headers },
   })
   if (response.status === 204) return undefined as T
   const json = await response.json().catch(() => ({}))
@@ -50,12 +50,12 @@ export function getUnreadAnnouncementCount() {
   return call<{ data: number }>('/unread-count')
 }
 
-export function listAnnouncementNotifications() {
-  return call<AnnouncementNotificationList>('/notifications')
+export function listAnnouncementNotifications(companyId?: number) {
+  return call<AnnouncementNotificationList>('/notifications', {}, companyId)
 }
 
-export function markAllAnnouncementNotificationsRead() {
-  return call<void>('/read-all', { method: 'POST' })
+export function markAllAnnouncementNotificationsRead(companyId?: number) {
+  return call<void>('/read-all', { method: 'POST' }, companyId)
 }
 
 export function createAnnouncement(input: {
@@ -113,8 +113,8 @@ export function permanentlyDeleteAnnouncement(id: number) {
   return call<{ data: { cleanupFailures: number } }>(`/${id}/permanent`, { method: 'DELETE' })
 }
 
-export function markAnnouncementRead(id: number) {
-  return call<void>(`/${id}/read`, { method: 'POST' })
+export function markAnnouncementRead(id: number, companyId?: number) {
+  return call<void>(`/${id}/read`, { method: 'POST' }, companyId)
 }
 
 export function announcementFileUrl(announcementId: number, fileId: number, preview = false) {
