@@ -190,12 +190,12 @@ export async function inspectEmailApprovalToken(token: string, action: ApprovalA
       ? authRepository.findCompanyPermissions(Number(membership.companyUserId))
       : assignment
         ? Promise.resolve(assignment.permissions)
-        : authRepository.findEffectivePermissionsByUserId(row.role_id, row.approver_user_id),
+        : authRepository.findActivePermissionsByRoleId(row.role_id),
     membership
       ? authRepository.findCompanyModuleNames(Number(membership.companyUserId), membership.departmentId)
       : assignment
         ? Promise.resolve(assignment.modules)
-        : authRepository.findEffectiveModuleNames(row.department_id, row.approver_user_id),
+        : authRepository.findActiveModuleNamesByDepartmentId(row.department_id),
     authRepository.findEnabledCompanyModuleNames(row.company_id),
     authRepository.findCompanyMemberships(row.approver_user_id),
     isSystemAdmin

@@ -65,13 +65,13 @@ export async function resolveCompanyContext(
     ? await authRepository.findCompanyPermissions(Number(membership.companyUserId))
     : assignment
       ? assignment.permissions
-      : await authRepository.findEffectivePermissionsByUserId(identity.legacyRoleId, identity.userId);
+      : await authRepository.findActivePermissionsByRoleId(identity.legacyRoleId);
 
   const departmentModules = membership
     ? await authRepository.findCompanyModuleNames(Number(membership.companyUserId), membership.departmentId)
     : assignment
       ? assignment.modules
-      : await authRepository.findEffectiveModuleNames(identity.legacyDepartmentId, identity.userId);
+      : await authRepository.findActiveModuleNamesByDepartmentId(identity.legacyDepartmentId);
 
   const [enabledCompanyModules, scopedCompanies] = await Promise.all([
     authRepository.findEnabledCompanyModuleNames(requestedCompanyId),

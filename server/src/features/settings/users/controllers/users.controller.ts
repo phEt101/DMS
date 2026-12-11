@@ -18,7 +18,7 @@ interface UserChange {
 }
 
 function collectChanges(
-  current: Awaited<ReturnType<typeof users.findById>>,
+  current: Awaited<ReturnType<typeof users.findByIdForCompany>>,
   input: UserPayload,
 ): UserChange[] {
   if (!current) return [];

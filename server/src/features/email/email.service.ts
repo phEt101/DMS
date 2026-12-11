@@ -85,13 +85,13 @@ function safeLogError(error: unknown): string {
 export async function deliverEmployeeRequestEmail(notificationId: number): Promise<void> {
   const [rows] = await db.query<NotificationRow[]>(
     `SELECT n.id, n.request_id, n.recipient_user_id, n.event, n.email_status, n.approval_stage, u.email AS recipient_email,
-            e.email_notifications_enabled, r.kind, r.request_no,
+            cu.email_notifications_enabled, r.kind, r.request_no,
             COALESCE(NULLIF(u_submit.name, ''), CONCAT_WS(' ', u_submit.first_name, u_submit.last_name)) AS submitter_name,
             DATE_FORMAT(r.submitted_at, '%Y-%m-%d %H:%i') AS submitted_at,
             r.status, r.reason, r.rejection_note
        FROM employee_request_notifications n
        JOIN users u ON u.id = n.recipient_user_id
-       LEFT JOIN employees e ON e.user_id = u.id
+       LEFT JOIN company_users cu ON cu.user_id = u.id AND cu.company_id = r.company_id
        JOIN employee_requests r ON r.id = n.request_id
        JOIN users u_submit ON u_submit.id = r.employee_user_id
       WHERE n.id = ? LIMIT 1`, [notificationId],

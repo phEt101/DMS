@@ -119,9 +119,6 @@ export async function patch(userId: number | string, membershipId: number, input
     }
     if (sets.length) await connection.execute(
       `UPDATE company_users SET ${sets.join(', ')} WHERE id = ? AND company_id = ?`, [...values, membershipId, membership.companyId])
-    if (input.status && input.status !== 'active') {
-      await connection.execute(`UPDATE approval_assignments SET is_active = 0 WHERE user_id = ? AND company_id = ?`, [userId, membership.companyId])
-    }
     if (input.role !== undefined) {
       const roleName = input.role.trim()
       if (roleName.toLowerCase() === 'admin') throw httpError(400, 'System Admin is assigned separately')
@@ -154,8 +151,6 @@ export async function endForCompany(userId: number | string, companyId: number) 
       `UPDATE company_users SET membership_status = 'ended', ended_at = CURRENT_TIMESTAMP,
          employment_end_date = COALESCE(employment_end_date, CURRENT_DATE)
        WHERE id = ? AND company_id = ?`, [membershipId, companyId])
-    await connection.execute(
-      `UPDATE approval_assignments SET is_active = 0 WHERE user_id = ? AND company_id = ?`, [userId, companyId])
     await connection.commit()
     return membershipId
   } catch (error) {
@@ -166,20 +161,3 @@ export async function endForCompany(userId: number | string, companyId: number) 
   }
 }
 
-export async function findApprovalAssignmentsForUser(userId: number | string) {
-  const [rows] = await db.execute<(RowDataPacket & {
-    id: number; companyId: number; company: string; moduleId: number; module: string;
-    stage: string; documentKind: string; departmentId: number | null; department: string | null;
-    isActive: number; effectiveFrom: string | null; effectiveTo: string | null;
-  })[]>(
-    `SELECT aa.id, aa.company_id AS companyId, c.name AS company, aa.module_id AS moduleId,
-            pm.name AS module, aa.approval_stage AS stage, aa.document_kind AS documentKind,
-            aa.department_id AS departmentId, d.name AS department, aa.is_active AS isActive,
-            DATE_FORMAT(aa.effective_from, '%Y-%m-%d') AS effectiveFrom,
-            DATE_FORMAT(aa.effective_to, '%Y-%m-%d') AS effectiveTo
-       FROM approval_assignments aa JOIN companies c ON c.id = aa.company_id
-       JOIN permission_modules pm ON pm.id = aa.module_id
-       LEFT JOIN departments d ON d.id = aa.department_id AND d.company_id = aa.company_id
-      WHERE aa.user_id = ? ORDER BY c.name, pm.sort_order, aa.approval_stage`, [userId])
-  return rows
-}

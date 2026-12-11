@@ -159,16 +159,4 @@ export async function up(connection: Connection) {
        deleted_at = NULL`,
     [credentialHash, ...values],
   )
-
-  // 3) โควตาลาเริ่มต้น 30/3/3/0 ให้ผู้ใช้ทดสอบ (เหมือน 013_leave_balances) เพื่อให้ flow เอกสารใช้ได้ทันที
-  await connection.execute(
-    `INSERT INTO employees (user_id, sick_leave_days, personal_leave_days, vacation_leave_days, other_leave_days)
-     SELECT id, 30, 3, 3, 0 FROM users
-     WHERE email LIKE '%@bigmoney.co.th' OR email LIKE '%@boswelldigital.co.th'
-     ON DUPLICATE KEY UPDATE
-       sick_leave_days = COALESCE(sick_leave_days, 30),
-       personal_leave_days = COALESCE(personal_leave_days, 3),
-       vacation_leave_days = COALESCE(vacation_leave_days, 3),
-       other_leave_days = COALESCE(other_leave_days, 0)`,
-  )
 }

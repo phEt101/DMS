@@ -1802,11 +1802,11 @@ export async function update(req: Request, res: Response) {
 
   const [userRows] = await db.query<any[]>(
     `SELECT u.id, u.name, u.department_id, u.role_id, r.name AS role_name, dep.name AS department_name,
-            COALESCE(e.sick_leave_days, 0) AS sick, COALESCE(e.personal_leave_days, 0) AS personal,
-            COALESCE(e.vacation_leave_days, 0) AS vacation
-       FROM users u LEFT JOIN employees e ON e.user_id = u.id
+            COALESCE(cu.sick_leave_days, 0) AS sick, COALESCE(cu.personal_leave_days, 0) AS personal,
+            COALESCE(cu.vacation_leave_days, 0) AS vacation
+       FROM users u LEFT JOIN company_users cu ON cu.user_id = u.id AND cu.company_id = ?
        JOIN roles r ON r.id = u.role_id LEFT JOIN departments dep ON dep.id = u.department_id
-      WHERE u.id = ? AND u.deleted_at IS NULL LIMIT 1`, [me],
+      WHERE u.id = ? AND u.deleted_at IS NULL LIMIT 1`, [companyId, me],
   )
   const user = userRows[0]
   if (!user) throw httpError(404, 'User not found')
