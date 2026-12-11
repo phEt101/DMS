@@ -333,6 +333,85 @@
   font-size: 12px;
   font-weight: 700;
 }
+.company-cell { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.company-count-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border: 1px solid #dcd7ff;
+  border-radius: 999px;
+  color: #4939c7;
+  background: #f0eeff;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.company-count-badge.is-admin {
+  border-color: #bbf7d0;
+  color: #166534;
+  background: #dcfce7;
+}
+.user-memberships {
+  display: grid;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid #edf0f5;
+}
+.user-memberships-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.user-memberships-head h3 { margin: 0; color: #182033; font-size: 14px; }
+.user-memberships-message { margin: 0; color: #7d879a; font-size: 12px; }
+.user-memberships-message.is-error { color: #b42318; }
+.user-membership-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.user-membership-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 10px;
+  padding: 10px 12px;
+  border: 1px solid #e8ecf3;
+  border-radius: 10px;
+  background: #f8f9fc;
+}
+.user-membership-company { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.user-membership-company strong { overflow-wrap: anywhere; }
+.user-membership-current {
+  padding: 2px 6px;
+  border-radius: 999px;
+  color: #4939c7;
+  background: #f0eeff;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.user-membership-footer {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.user-membership-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: #697388;
+  font-size: 11px;
+}
+.membership-action {
+  padding: 0;
+  border: 0;
+  color: #b42318;
+  background: none;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.membership-action.is-resume { color: #166534; }
+.membership-action:disabled { opacity: 0.55; cursor: default; }
+.membership-status { align-self: start; padding: 3px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; white-space: nowrap; }
+.membership-status.is-active { color: #166534; background: #dcfce7; }
+.membership-status.is-suspended { color: #92400e; background: #fef3c7; }
+.membership-status.is-ended { color: #6b7280; background: #f1f5f9; }
 .table-message {
   height: 120px;
   color: var(--muted) !important;

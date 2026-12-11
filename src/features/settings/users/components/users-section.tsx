@@ -6,6 +6,8 @@ import {
   deleteUserAvatar,
   findAvailableUsers,
   addUserMembership,
+  listUserMemberships,
+  updateUserMembership,
   listSystemAdminDirectory,
   setSystemAdmin,
   listUsers,
@@ -13,6 +15,7 @@ import {
   uploadUserAvatar,
   type User,
   type UserInput,
+  type UserMembership,
   type UserRole,
   type SystemAdminDirectoryUser,
 } from "../services/users.service";
@@ -509,50 +512,66 @@ function UsersTable({
               </td>
             </tr>
           ) : (
-            users.map((user) => (
-              <tr key={user.id}>
-                <td data-label={settingsTranslations.name}>
-                  <div className="user-identity">
-                    {avatarSrc(user.avatarUrl)
-                      ? <img className="user-avatar user-avatar--image" src={avatarSrc(user.avatarUrl)!} alt={user.name} />
-                      : <span className="user-avatar">{initials(user.name)}</span>}
-                    <strong>{user.name}</strong>
-                  </div>
-                </td>
-                <td data-label={settingsTranslations.company}>{user.company || companies.find((company) => company.id === user.companyId)?.name || "—"}</td>
-                <td data-label={settingsTranslations.email}>{user.email}</td>
-                <td data-label={settingsTranslations.department}>{user.department || "—"}</td>
-                <td data-label={settingsTranslations.role}>
-                  <span className="role-badge">{user.role}</span>
-                </td>
-                <td data-label={settingsTranslations.status}>
-                  {canEdit ? <button
-                    className={`status-pill ${user.isActive ? "is-active" : ""}`}
-                    type="button"
-                    onClick={() => void onToggleStatus(user)}
-                  >
-                    {user.isActive ? settingsTranslations.active : settingsTranslations.inactive}
-                  </button> : <span className={`status-pill ${user.isActive ? "is-active" : ""}`}>
-                    {user.isActive ? settingsTranslations.active : settingsTranslations.inactive}
-                  </span>}
-                </td>
-                <td data-label={settingsTranslations.actions}>
-                  <div className="row-actions">
-                    {canEdit && <button type="button" onClick={() => onEdit(user)}>
-                      {translations.common.actions.edit}
-                    </button>}
-                    {canDelete && <button
-                      className="danger-link"
+            users.map((user) => {
+              const isCentralAdmin = user.role.trim().toLowerCase() === "admin";
+              const companyCount = Number(user.companyCount ?? 0);
+              return (
+                <tr key={user.id}>
+                  <td data-label={settingsTranslations.name}>
+                    <div className="user-identity">
+                      {avatarSrc(user.avatarUrl)
+                        ? <img className="user-avatar user-avatar--image" src={avatarSrc(user.avatarUrl)!} alt={user.name} />
+                        : <span className="user-avatar">{initials(user.name)}</span>}
+                      <strong>{user.name}</strong>
+                    </div>
+                  </td>
+                  <td data-label={settingsTranslations.company}>
+                    <div className="company-cell">
+                      <span>{user.company || companies.find((company) => company.id === user.companyId)?.name || "—"}</span>
+                      {isCentralAdmin
+                        ? <span className="company-count-badge is-admin">{settingsTranslations.centralAdmin}</span>
+                        : companyCount > 1 && <span
+                            className="company-count-badge"
+                            title={user.companyNames ? `${settingsTranslations.membershipsTitle}: ${user.companyNames}` : undefined}
+                          >
+                            {companyCount} {settingsTranslations.companies}
+                          </span>}
+                    </div>
+                  </td>
+                  <td data-label={settingsTranslations.email}>{user.email}</td>
+                  <td data-label={settingsTranslations.department}>{user.department || "—"}</td>
+                  <td data-label={settingsTranslations.role}>
+                    <span className="role-badge">{user.role}</span>
+                  </td>
+                  <td data-label={settingsTranslations.status}>
+                    {canEdit ? <button
+                      className={`status-pill ${user.isActive ? "is-active" : ""}`}
                       type="button"
-                      onClick={() => void onRemove(user)}
+                      onClick={() => void onToggleStatus(user)}
                     >
-                      {translations.common.actions.delete}
-                    </button>}
-                    {!canEdit && !canDelete && <span>—</span>}
-                  </div>
-                </td>
-              </tr>
-            ))
+                      {user.isActive ? settingsTranslations.active : settingsTranslations.inactive}
+                    </button> : <span className={`status-pill ${user.isActive ? "is-active" : ""}`}>
+                      {user.isActive ? settingsTranslations.active : settingsTranslations.inactive}
+                    </span>}
+                  </td>
+                  <td data-label={settingsTranslations.actions}>
+                    <div className="row-actions">
+                      {canEdit && <button type="button" onClick={() => onEdit(user)}>
+                        {translations.common.actions.edit}
+                      </button>}
+                      {canDelete && <button
+                        className="danger-link"
+                        type="button"
+                        onClick={() => void onRemove(user)}
+                      >
+                        {translations.common.actions.delete}
+                      </button>}
+                      {!canEdit && !canDelete && <span>—</span>}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })
           )}
         </tbody>
       </table>
@@ -598,8 +617,60 @@ function UserFormModal({
   const settingsTranslations = translations.features.settingsUser;
   const confirm = useConfirmDialog();
   const editingAdmin = editing?.role.trim().toLowerCase() === 'admin';
+  const [memberships, setMemberships] = useState<UserMembership[]>([]);
+  const [membershipsLoading, setMembershipsLoading] = useState(false);
+  const [membershipsError, setMembershipsError] = useState("");
+  const [membershipSavingId, setMembershipSavingId] = useState<number | null>(null);
+  const activeMembershipCount = memberships.filter((membership) => membership.status === 'active').length;
   const [avatarPreview, setAvatarPreview] = useState<string | null>(editing?.avatarUrl ?? null);
   const canRemoveAvatar = Boolean(editing?.avatarUrl) && (authenticatedUserId === editing?.id || canEdit);
+  useEffect(() => {
+    if (!editing || !isAdmin) {
+      setMemberships([]);
+      setMembershipsLoading(false);
+      setMembershipsError("");
+      setMembershipSavingId(null);
+      return;
+    }
+    let cancelled = false;
+    setMembershipsLoading(true);
+    setMembershipsError("");
+    setMembershipSavingId(null);
+    listUserMemberships(editing.id)
+      .then((result) => {
+        if (!cancelled) setMemberships(result.data);
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) setMembershipsError(caught instanceof Error ? caught.message : settingsTranslations.membershipLoadError);
+      })
+      .finally(() => {
+        if (!cancelled) setMembershipsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [editing, isAdmin, settingsTranslations.membershipLoadError]);
+  async function toggleMembership(membership: UserMembership) {
+    if (!editing) return;
+    const nextStatus = membership.status === 'active' ? 'suspended' : 'active';
+    if (nextStatus === 'suspended' && !await confirm({
+      title: `${settingsTranslations.suspendMembershipConfirm} “${membership.company}” ?`,
+      confirmLabel: settingsTranslations.suspendMembership,
+      cancelLabel: translations.common.actions.cancel,
+    })) return;
+    setMembershipSavingId(membership.id);
+    setMembershipsError("");
+    try {
+      await updateUserMembership(editing.id, membership.id, { status: nextStatus });
+      setMemberships((current) => current.map((item) => item.id === membership.id ? { ...item, status: nextStatus } : item));
+      onSubmitRefresh();
+      window.dispatchEvent(new Event("dms:user-updated"));
+    } catch (caught) {
+      setMembershipsError(caught instanceof Error ? caught.message : settingsTranslations.membershipSaveError);
+    } finally {
+      setMembershipSavingId(null);
+    }
+  }
   async function removeAvatarFor(id: number) {
     if (!await confirm({ title: settingsTranslations.avatarRemove, confirmLabel: translations.common.actions.delete, cancelLabel: translations.common.actions.cancel })) return;
     try {
@@ -773,6 +844,59 @@ function UserFormModal({
               </select>
             )}
           </label>
+          {editing && isAdmin && (
+            <section className="user-memberships">
+              <div className="user-memberships-head">
+                <h3>{settingsTranslations.membershipsTitle}</h3>
+                {activeMembershipCount > 0 && <span className="company-count-badge">{activeMembershipCount} {settingsTranslations.companies}</span>}
+              </div>
+              {membershipsLoading ? (
+                <p className="user-memberships-message">{settingsTranslations.loading}</p>
+              ) : membershipsError ? (
+                <p className="user-memberships-message is-error">{membershipsError}</p>
+              ) : memberships.length === 0 ? (
+                <p className="user-memberships-message">{editingAdmin ? settingsTranslations.centralAdminMembershipHint : settingsTranslations.noMemberships}</p>
+              ) : (
+                <ul className="user-membership-list">
+                  {memberships.map((membership) => (
+                    <li key={membership.id} className="user-membership-item">
+                      <div className="user-membership-company">
+                        <strong>{membership.company}</strong>
+                        {membership.companyId === editing.companyId && <span className="user-membership-current">{settingsTranslations.membershipCurrent}</span>}
+                      </div>
+                      <span className={`membership-status is-${membership.status}`}>
+                        {membership.status === 'active'
+                          ? settingsTranslations.active
+                          : membership.status === 'suspended'
+                            ? settingsTranslations.membershipSuspended
+                            : settingsTranslations.membershipEnded}
+                      </span>
+                      <div className="user-membership-footer">
+                        <div className="user-membership-meta">
+                          <span>{settingsTranslations.department}: {membership.department || "—"}</span>
+                          <span>{settingsTranslations.role}: {membership.roleNames || "—"}</span>
+                        </div>
+                        {membership.status !== 'ended' && (
+                          <button
+                            type="button"
+                            className={`membership-action ${membership.status === 'active' ? 'is-suspend' : 'is-resume'}`}
+                            disabled={membershipSavingId === membership.id}
+                            onClick={() => void toggleMembership(membership)}
+                          >
+                            {membershipSavingId === membership.id
+                              ? settingsTranslations.saving
+                              : membership.status === 'active'
+                                ? settingsTranslations.suspendMembership
+                                : settingsTranslations.resumeMembership}
+                          </button>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
           <ActiveStatusControl
             active={form.isActive}
             statusLabel={settingsTranslations.status}

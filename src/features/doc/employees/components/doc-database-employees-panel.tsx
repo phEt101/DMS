@@ -54,6 +54,7 @@ const roleStyle = (role: string) => {
 const dayText = (value: number | null | undefined) => value === null || value === undefined ? '–' : String(value)
 const nameInitials = (name: string) => name.split(/\s+/).filter(Boolean).map((word) => word[0]).slice(0, 2).join('').toUpperCase()
 const isAdminRole = (role: string) => role.trim().toLowerCase() === 'admin'
+const isExternalEmployee = (user: User, companyId: number) => Boolean(companyId) && Number(user.homeCompanyId ?? user.companyId) !== Number(companyId)
 
 export default function DocDatabaseEmployeesPanel({ users, leaveBalances, hoursPerDay, title, subtitle, companyId, companyName, loading, error, query, onQuery, onUpdated, onCreated, copy: c }: Props) {
   const { showToast } = useToast()
@@ -90,9 +91,11 @@ export default function DocDatabaseEmployeesPanel({ users, leaveBalances, hoursP
   // filter แบบหน้าจัดการเอกสาร: ปุ่ม Filter เปิดแผ่นกรองแผนก/บทบาท (apply/reset)
   const [departmentFilter, setDepartmentFilter] = useState('all')
   const [roleFilter, setRoleFilter] = useState('all')
+  const [originFilter, setOriginFilter] = useState<'all' | 'home' | 'external'>('all')
   const [employeeStatusFilter, setEmployeeStatusFilter] = useState<'active' | 'inactive' | 'all'>('active')
   const [draftDepartment, setDraftDepartment] = useState('all')
   const [draftRole, setDraftRole] = useState('all')
+  const [draftOrigin, setDraftOrigin] = useState<'all' | 'home' | 'external'>('all')
   const [draftEmployeeStatus, setDraftEmployeeStatus] = useState<'active' | 'inactive' | 'all'>('active')
   const departmentOptions = useMemo(
     () =>
@@ -112,10 +115,12 @@ export default function DocDatabaseEmployeesPanel({ users, leaveBalances, hoursP
     if (query && !`${user.name} ${user.email} ${user.department ?? ''} ${user.role}`.toLocaleLowerCase('th').includes(query.toLocaleLowerCase('th'))) return false
     if (departmentFilter !== 'all' && (user.department ?? '') !== departmentFilter) return false
     if (roleFilter !== 'all' && user.role !== roleFilter) return false
+    if (originFilter === 'home' && isExternalEmployee(user, companyId)) return false
+    if (originFilter === 'external' && !isExternalEmployee(user, companyId)) return false
     if (employeeStatusFilter === 'active' && !Boolean(user.isActive)) return false
     if (employeeStatusFilter === 'inactive' && Boolean(user.isActive)) return false
     return true
-  }), [users, query, departmentFilter, roleFilter, employeeStatusFilter])
+  }), [users, query, departmentFilter, roleFilter, originFilter, companyId, employeeStatusFilter])
 
   const openDetails = (user: User) => { setSelected(user); setEditing(false); setSaveError(''); setAvatarFile(null); setAvatarRemove(false) }
   const close = () => { setSelected(null); setEditing(false); setDraft(null); setSaveError(''); setAvatarFile(null); setAvatarRemove(false) }
@@ -236,9 +241,9 @@ export default function DocDatabaseEmployeesPanel({ users, leaveBalances, hoursP
   }, [filterOpen])
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
-  const activeCount = (departmentFilter !== 'all' ? 1 : 0) + (roleFilter !== 'all' ? 1 : 0) + (employeeStatusFilter !== 'active' ? 1 : 0)
-  const applyFilters = () => { setDepartmentFilter(draftDepartment); setRoleFilter(draftRole); setEmployeeStatusFilter(draftEmployeeStatus); setPage(1) }
-  const resetFilters = () => { setDraftDepartment('all'); setDraftRole('all'); setDraftEmployeeStatus('active'); setDepartmentFilter('all'); setRoleFilter('all'); setEmployeeStatusFilter('active'); setPage(1) }
+  const activeCount = (departmentFilter !== 'all' ? 1 : 0) + (roleFilter !== 'all' ? 1 : 0) + (originFilter !== 'all' ? 1 : 0) + (employeeStatusFilter !== 'active' ? 1 : 0)
+  const applyFilters = () => { setDepartmentFilter(draftDepartment); setRoleFilter(draftRole); setOriginFilter(draftOrigin); setEmployeeStatusFilter(draftEmployeeStatus); setPage(1) }
+  const resetFilters = () => { setDraftDepartment('all'); setDraftRole('all'); setDraftOrigin('all'); setDraftEmployeeStatus('active'); setDepartmentFilter('all'); setRoleFilter('all'); setOriginFilter('all'); setEmployeeStatusFilter('active'); setPage(1) }
   const empTotal = matches.length
   const empTotalPages = Math.max(Math.ceil(empTotal / pageSize), 1)
   const pageSafe = Math.max(1, Math.min(page, empTotalPages))
@@ -270,6 +275,10 @@ export default function DocDatabaseEmployeesPanel({ users, leaveBalances, hoursP
     <span className="emp-leave emp-leave--other">{c.employees.leaveOther} <b>{dayText(employee.otherLeaveDays)}</b></span>
   </div>
   const statusBadge = (employee: User) => <span className={`dms-card-status ${employee.isActive ? 'is-active' : 'is-cancelled'}`}>{employee.isActive ? c.employees.active : c.employees.inactive}</span>
+  const originBadge = (employee: User) => {
+    const external = isExternalEmployee(employee, companyId)
+    return <span className={`emp-origin${external ? ' is-external' : ''}`}>{external ? c.employees.fromCompany : c.employees.homeCompany}: {employee.homeCompany ?? employee.company ?? companyName}</span>
+  }
 
   return <>
     <div className="documents-heading">
@@ -280,7 +289,7 @@ export default function DocDatabaseEmployeesPanel({ users, leaveBalances, hoursP
       <div className="documents-tools documents-filter-row">
         <label className="documents-search"><FaMagnifyingGlass /><input value={query} onChange={(event) => { onQuery(event.target.value); setPage(1) }} placeholder={c.employees.search} aria-label={c.employees.searchLabel} /></label>
         <div className="documents-filter-tools">
-          <button type="button" className={`documents-filter-trigger ${activeCount ? 'is-active' : ''}`} aria-expanded={filterOpen} aria-controls="documents-filter-panel" onClick={() => { setFilterOpen(!filterOpen); setDraftDepartment(departmentFilter); setDraftRole(roleFilter); setDraftEmployeeStatus(employeeStatusFilter) }}><FaFilter/> {c.filters.filter}{activeCount > 0 && ` (${activeCount})`}</button>
+          <button type="button" className={`documents-filter-trigger ${activeCount ? 'is-active' : ''}`} aria-expanded={filterOpen} aria-controls="documents-filter-panel" onClick={() => { setFilterOpen(!filterOpen); setDraftDepartment(departmentFilter); setDraftRole(roleFilter); setDraftOrigin(originFilter); setDraftEmployeeStatus(employeeStatusFilter) }}><FaFilter/> {c.filters.filter}{activeCount > 0 && ` (${activeCount})`}</button>
           <div className="documents-view-toggle">
             <button aria-label={c.filters.cardView} aria-pressed={layout === 'grid'} onClick={() => setLayout('grid')}><FaTableCellsLarge /></button>
             <button aria-label={c.filters.listView} aria-pressed={layout === 'list'} onClick={() => setLayout('list')}><FaList /></button>
@@ -290,6 +299,7 @@ export default function DocDatabaseEmployeesPanel({ users, leaveBalances, hoursP
       </div>
       {filterOpen && <form id="documents-filter-panel" className="documents-filter-panel" onSubmit={(event) => { event.preventDefault(); applyFilters() }}>
         <label className="documents-filter-field"><span>{c.employees.departmentLabel}</span><select value={draftDepartment} onChange={(event) => setDraftDepartment(event.target.value)}><option value="all">{c.employees.allDepartments}</option>{departmentOptions.map((department) => <option key={department} value={department}>{department}</option>)}</select></label>
+        <label className="documents-filter-field"><span>{c.employees.originFilter}</span><select value={draftOrigin} onChange={(event) => setDraftOrigin(event.target.value as typeof draftOrigin)}><option value="all">{c.employees.allOrigins}</option><option value="home">{c.employees.homeOrigin}</option><option value="external">{c.employees.externalOrigin}</option></select></label>
         <label className="documents-filter-field"><span>{c.employees.role}</span><select value={draftRole} onChange={(event) => setDraftRole(event.target.value)}><option value="all">{c.employees.allRoles}</option>{roleOptions.map((role) => <option key={role} value={role}>{role}</option>)}</select></label>
         <label className="documents-filter-field"><span>{c.employees.statusFilter}</span><select value={draftEmployeeStatus} onChange={(event) => setDraftEmployeeStatus(event.target.value as typeof draftEmployeeStatus)}><option value="active">{c.employees.active}</option><option value="inactive">{c.employees.inactive}</option><option value="all">{c.employees.allStatuses}</option></select></label>
         <div className="documents-filter-actions"><button type="button" className="documents-filter-reset" onClick={resetFilters}>{c.filters.clear}</button><button type="submit" className="documents-filter-apply">{c.filters.apply}</button></div>
@@ -301,9 +311,10 @@ export default function DocDatabaseEmployeesPanel({ users, leaveBalances, hoursP
         <div className="documents-employee-card-top"><EmployeeAvatar employee={employee} onZoom={zoom}/>{statusBadge(employee)}</div>
         <h2 className="documents-employee-name">{employee.name}</h2>
         <div className="documents-employee-meta">{roleBadge(employee)}{employee.department && <> · {employee.department}</>}{employee.email && <><br/>{employee.email}</>}</div>
+        {originBadge(employee)}
         {leaveChips(employee)}
       </button>)}</div>
-      : <div className="dms-project-table-wrap"><table className="dms-project-table"><thead><tr><th>{c.employees.avatar}</th><th>{c.employees.name}</th><th>{c.employees.systemRole}</th><th>{c.employees.departmentLabel}</th><th>{c.employees.email}</th><th>{c.employees.entitlements}</th><th>{c.employees.active}</th></tr></thead><tbody>{pagedUsers.map((employee) => <tr key={employee.id} tabIndex={0} onClick={() => openDetails(employee)} onKeyDown={(event) => activateCard(event, employee)}><td className="documents-employee-avatar-cell"><EmployeeAvatar employee={employee} onZoom={zoom}/></td><td>{employee.name}</td><td>{roleBadge(employee)}</td><td>{employee.department ?? ''}</td><td>{employee.email}</td><td>{leaveChips(employee)}</td><td>{statusBadge(employee)}</td></tr>)}</tbody></table></div>}
+      : <div className="dms-project-table-wrap"><table className="dms-project-table"><thead><tr><th>{c.employees.avatar}</th><th>{c.employees.name}</th><th>{c.employees.systemRole}</th><th>{c.employees.departmentLabel}</th><th>{c.employees.homeCompany}</th><th>{c.employees.email}</th><th>{c.employees.entitlements}</th><th>{c.employees.active}</th></tr></thead><tbody>{pagedUsers.map((employee) => <tr key={employee.id} tabIndex={0} onClick={() => openDetails(employee)} onKeyDown={(event) => activateCard(event, employee)}><td className="documents-employee-avatar-cell"><EmployeeAvatar employee={employee} onZoom={zoom}/></td><td>{employee.name}</td><td>{roleBadge(employee)}</td><td>{employee.department ?? ''}</td><td>{originBadge(employee)}</td><td>{employee.email}</td><td>{leaveChips(employee)}</td><td>{statusBadge(employee)}</td></tr>)}</tbody></table></div>}
     {empTotal > 0 && <PaginationFooter page={pageSafe} pageSize={pageSize} total={empTotal} labels={{ previous: c.filters.previous, next: c.filters.next, page: c.filters.page, perPage: c.filters.perPage }} onPageChange={(p: number) => setPage(Math.max(1, Math.min(p, empTotalPages)))} onPageSizeChange={(s: number) => { setPageSize(s); setPage(1) }} />}
 
     {createOpen && newDraft && <div className="documents-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) { setCreateOpen(false); setSaveError('') } }}><section className="dms-modal dms-create-doc-modal documents-employee-modal" role="dialog" aria-modal="true" aria-labelledby="employee-create-title">
@@ -346,7 +357,7 @@ export default function DocDatabaseEmployeesPanel({ users, leaveBalances, hoursP
           <label className="dms-form-field"><span className="dms-form-label">{c.employees.phone}</span><input className="dms-form-input" value={draft.phone} onChange={(event) => setDraft({ ...draft, phone: event.target.value })}/></label>
           {isAdmin || !isAdminRole(selected.role) ? <label className="dms-form-field"><span className="dms-form-label">{c.employees.role}</span><select className="dms-form-input" value={draft.role} onChange={(event) => setDraft({ ...draft, role: event.target.value })}><option value={selected.role}>{selected.role}</option>{assignableRoles.filter((role) => role.name !== selected.role).map((role) => <option key={role.id} value={role.name}>{role.name}</option>)}</select></label> : null}
         </div>
-        <div className="documents-employee-form-grid"><Detail label={c.employees.company} value={companyName}/></div>
+        <div className="documents-employee-form-grid"><Detail label={c.employees.company} value={companyName}/><Detail label={c.employees.homeCompany} value={selected.homeCompany ?? companyName}/></div>
         <EmployeeProfileFields draft={draft} departments={departments} companyId={selected.companyId} copy={c} onChange={(change) => setDraft((current) => current ? { ...current, ...change } : current)}/>
         <EmployeeStatusToggle active={draft.isActive} copy={c} onChange={(isActive) => setDraft({ ...draft, isActive })}/>
         {saveError && <p className="documents-employee-error" role="alert">{saveError}</p>}
@@ -356,6 +367,7 @@ export default function DocDatabaseEmployeesPanel({ users, leaveBalances, hoursP
           <Detail label={c.employees.name} value={selected.name}/><Detail label={c.employees.email} value={selected.email}/>
           <Detail label={c.employees.departmentLabel} value={selected.department ?? ''}/><Detail label={c.employees.role} value={selected.role}/>
           <Detail label={c.employees.phone} value={selected.phone ?? ''}/><Detail label={c.employees.company} value={selected.company}/>
+          <Detail label={c.employees.homeCompany} value={selected.homeCompany ?? companyName}/>
           <Detail label={c.employees.code} value={selected.employeeCode ?? ''}/>
           <Detail label={c.employees.startDate} value={selected.employmentStartDate?.slice(0, 10) ?? ''}/>
           <Detail label={c.employees.appointedDate} value={selected.appointedDate?.slice(0, 10) ?? ''}/>

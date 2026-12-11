@@ -12,6 +12,8 @@ export interface UserRow extends RowDataPacket {
   companyId: number;
   company: string;
   companyLogoUrl: string | null;
+  homeCompanyId?: number | null;
+  homeCompany?: string | null;
   role: string;
   department: string | null;
   phone: string | null;
@@ -25,6 +27,8 @@ export interface UserRow extends RowDataPacket {
   otherLeaveDays: number | null;
   emailNotificationsEnabled: boolean | null;
   isActive: boolean;
+  companyCount?: number;
+  companyNames?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -148,7 +152,15 @@ export async function findAllForCompany(companyId: number, {
     LEFT JOIN departments ud ON ud.id = users.department_id AND ud.company_id = users.company_id
     LEFT JOIN company_user_roles cur ON cur.company_user_id = cu.id AND cur.company_id = cu.company_id
     LEFT JOIN company_roles cr ON cr.id = cur.company_role_id AND cr.company_id = cu.company_id${includeSystemAdmins ? `
-    LEFT JOIN system_user_roles sur ON sur.user_id = users.id AND sur.role_key = 'system_admin'` : ''}`;
+    LEFT JOIN system_user_roles sur ON sur.user_id = users.id AND sur.role_key = 'system_admin'
+    LEFT JOIN (
+      SELECT mcu.user_id,
+             COUNT(*) AS companyCount,
+             GROUP_CONCAT(DISTINCT mc.name ORDER BY mc.name SEPARATOR ', ') AS companyNames
+        FROM company_users mcu JOIN companies mc ON mc.id = mcu.company_id
+       WHERE mcu.membership_status = 'active'
+       GROUP BY mcu.user_id
+    ) ms ON ms.user_id = users.id` : ''}`;
   const filter = `WHERE ${where.join(' AND ')}`;
   const [countRows] = await db.query<(RowDataPacket & { total: number })[]>(`SELECT COUNT(DISTINCT users.id) AS total ${joins} ${filter}`, values);
   const [rows] = await db.query<UserRow[]>(
@@ -156,6 +168,7 @@ export async function findAllForCompany(companyId: number, {
             CASE WHEN ${adminExpr} THEN users.company_id ELSE cu.company_id END AS companyId,
             CASE WHEN ${adminExpr} THEN uc.name ELSE c.name END AS company,
             CASE WHEN ${adminExpr} THEN uc.logo_url ELSE c.logo_url END AS companyLogoUrl,
+            users.company_id AS homeCompanyId, uc.name AS homeCompany,
             CASE WHEN ${adminExpr} THEN 'admin' ELSE COALESCE(cr.name, '') END AS role,
             CASE WHEN ${adminExpr} THEN ud.name ELSE d.name END AS department, users.phone,
             users.avatar_path AS avatarPath, cu.employee_code AS employeeCode,
@@ -165,12 +178,14 @@ export async function findAllForCompany(companyId: number, {
             cu.vacation_leave_days AS vacationLeaveDays, cu.other_leave_days AS otherLeaveDays,
             cu.email_notifications_enabled AS emailNotificationsEnabled,
             CASE WHEN ${adminExpr} THEN users.is_active ELSE (users.is_active AND cu.membership_status = 'active') END AS isActive,
+            ${includeSystemAdmins ? 'COALESCE(ms.companyCount, 0)' : '0'} AS companyCount,
+            ${includeSystemAdmins ? 'ms.companyNames' : 'NULL'} AS companyNames,
             users.created_at AS createdAt, users.updated_at AS updatedAt
        ${joins} ${filter} GROUP BY users.id, users.email, users.name, users.first_name, users.last_name,
          users.company_id, cu.company_id, c.name, c.logo_url, uc.name, uc.logo_url, cr.name, d.name, ud.name, users.phone, users.avatar_path,
          cu.employee_code, cu.employment_start_date, cu.appointed_date, cu.sick_leave_days,
          cu.personal_leave_days, cu.vacation_leave_days, cu.other_leave_days,
-         cu.email_notifications_enabled, users.is_active, cu.membership_status, users.created_at, users.updated_at${includeSystemAdmins ? ', sur.user_id' : ''}
+         cu.email_notifications_enabled, users.is_active, cu.membership_status, users.created_at, users.updated_at${includeSystemAdmins ? ', sur.user_id, ms.companyCount, ms.companyNames' : ''}
        ORDER BY users.created_at DESC, users.id DESC LIMIT ? OFFSET ?`, [...values, limit, offset]);
   return { rows: rows.map(withAvatarUrl), total: Number(countRows[0]?.total ?? 0) };
 }
@@ -249,6 +264,7 @@ export async function findByIdForCompany(id: number | string, companyId: number,
             CASE WHEN ${adminExpr} THEN users.company_id ELSE cu.company_id END AS companyId,
             CASE WHEN ${adminExpr} THEN uc.name ELSE c.name END AS company,
             CASE WHEN ${adminExpr} THEN uc.logo_url ELSE c.logo_url END AS companyLogoUrl,
+            users.company_id AS homeCompanyId, uc.name AS homeCompany,
             CASE WHEN ${adminExpr} THEN 'admin' ELSE COALESCE(cr.name, '') END AS role,
             CASE WHEN ${adminExpr} THEN ud.name ELSE d.name END AS department, users.phone,
             users.avatar_path AS avatarPath, cu.employee_code AS employeeCode,

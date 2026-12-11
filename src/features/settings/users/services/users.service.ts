@@ -1,7 +1,9 @@
 import { request } from '../../../../services/api'
 
 export type UserRole = string
-export type User = { id: number; email: string; name: string; firstName: string; lastName: string; companyId: number; company: string; companyLogoUrl: string | null; role: UserRole; department: string | null; phone: string | null; avatarUrl: string | null; employeeCode: string | null; employmentStartDate: string | null; appointedDate: string | null; sickLeaveDays: number | null; personalLeaveDays: number | null; vacationLeaveDays: number | null; otherLeaveDays: number | null; emailNotificationsEnabled: boolean | null; isActive: boolean | number; createdAt: string; updatedAt: string }
+export type User = { id: number; email: string; name: string; firstName: string; lastName: string; companyId: number; company: string; companyLogoUrl: string | null; homeCompanyId?: number | null; homeCompany?: string | null; role: UserRole; department: string | null; phone: string | null; avatarUrl: string | null; employeeCode: string | null; employmentStartDate: string | null; appointedDate: string | null; sickLeaveDays: number | null; personalLeaveDays: number | null; vacationLeaveDays: number | null; otherLeaveDays: number | null; emailNotificationsEnabled: boolean | null; isActive: boolean | number; companyCount?: number; companyNames?: string | null; createdAt: string; updatedAt: string }
+export type MembershipStatus = 'active' | 'suspended' | 'ended'
+export type UserMembership = { id: number; companyId: number; company: string; status: MembershipStatus; departmentId: number | null; department: string | null; employeeCode: string | null; employmentStartDate: string | null; employmentEndDate: string | null; roleNames: string | null }
 export type UserInput = { email: string; firstName: string; lastName: string; companyId: number; role: UserRole; department: string; phone: string; isActive: boolean; avatarUrl?: string | null; employeeCode?: string | null; employmentStartDate?: string | null; appointedDate?: string | null; sickLeaveDays?: number | null; personalLeaveDays?: number | null; vacationLeaveDays?: number | null; otherLeaveDays?: number | null; emailNotificationsEnabled?: boolean | null; password?: string }
 type UserListResponse = { data: User[]; pagination: { page: number; limit: number; total: number; totalPages: number } }
 type UserListParams = { search?: string; status?: string; role?: string; companyId?: string; departmentId?: string; page?: number; limit?: number; includeSystemAdmins?: string }
@@ -41,6 +43,14 @@ export function addUserMembership(id: number, input: {
   employmentStartDate?: string | null;
 }) {
   return request(`/users/${id}/memberships`, { method: 'POST', body: JSON.stringify(input) }) as Promise<{ data: { id: number } }>
+}
+
+export function listUserMemberships(id: number) {
+  return request(`/users/${id}/memberships`) as Promise<{ data: UserMembership[] }>
+}
+
+export function updateUserMembership(userId: number, membershipId: number, input: { status: MembershipStatus }) {
+  return request(`/users/${userId}/memberships/${membershipId}`, { method: 'PATCH', body: JSON.stringify(input) }) as Promise<{ data: { id: number; updated: boolean } }>
 }
 
 export function updateUser(id: number, input: Partial<UserInput>) {

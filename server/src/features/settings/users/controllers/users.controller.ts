@@ -269,9 +269,9 @@ export const patchMembership: RequestHandler = async (req, res) => {
     if (!['active', 'suspended', 'ended'].includes(String(body.status))) throw httpError(400, 'Invalid membership status');
     input.status = body.status as 'active' | 'suspended' | 'ended';
   }
-  await membershipRepository.patch(userId, membershipId, input, Number(req.user?.company.id));
+  const targetCompanyId = await membershipRepository.patch(userId, membershipId, input);
   await logActivity({
-    userId: req.user?.id, actorCompanyId: req.user?.company.id, targetCompanyId: req.user?.company.id,
+    userId: req.user?.id, actorCompanyId: req.user?.company.id, targetCompanyId,
     module: 'users', action: 'membership_updated', entityType: 'company_membership', entityId: membershipId,
     details: { userId: Number(userId), changes: Object.keys(input) }, ipAddress: req.ip,
   });

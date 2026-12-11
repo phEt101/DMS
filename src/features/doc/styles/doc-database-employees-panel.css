@@ -13,6 +13,29 @@
   white-space: nowrap;
 }
 
+.emp-origin {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.emp-origin.is-external {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.documents-employee-card .emp-origin {
+  margin-top: 8px;
+}
+
 .emp-leaves {
   display: flex;
   flex-wrap: wrap;

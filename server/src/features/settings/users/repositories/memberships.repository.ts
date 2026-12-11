@@ -87,13 +87,13 @@ export async function patch(userId: number | string, membershipId: number, input
   role?: string; departmentId?: number | null; employeeCode?: string | null;
   employmentStartDate?: string | null; employmentEndDate?: string | null;
   status?: 'active' | 'suspended' | 'ended';
-}, allowedCompanyId: number) {
+}) {
   const connection = await db.getConnection()
   try {
     await connection.beginTransaction()
     const [rows] = await connection.execute<(RowDataPacket & { id: number; companyId: number })[]>(
       `SELECT id, company_id AS companyId FROM company_users
-        WHERE id = ? AND user_id = ? AND company_id = ? LIMIT 1 FOR UPDATE`, [membershipId, userId, allowedCompanyId])
+        WHERE id = ? AND user_id = ? LIMIT 1 FOR UPDATE`, [membershipId, userId])
     const membership = rows[0]
     if (!membership) throw httpError(404, 'Membership not found')
     if (input.departmentId != null) {
@@ -131,6 +131,7 @@ export async function patch(userId: number | string, membershipId: number, input
         [membership.companyId, membershipId, roles[0].id])
     }
     await connection.commit()
+    return membership.companyId
   } catch (error) {
     await connection.rollback()
     throw error
