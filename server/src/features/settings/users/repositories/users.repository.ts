@@ -74,6 +74,7 @@ interface FindUsersOptions {
   departmentId?: number;
   limit?: number;
   offset?: number;
+  includeSystemAdmins?: boolean;
 }
 
 async function resolveRoleId(name: string) {
@@ -112,42 +113,64 @@ function withAvatarUrl<T extends { avatarPath?: string | null; avatarUrl?: strin
 }
 
 export async function findAllForCompany(companyId: number, {
-  search = '', status = 'all', role = '', departmentId, limit = 20, offset = 0,
+  search = '', status = 'all', role = '', departmentId, limit = 20, offset = 0, includeSystemAdmins = false,
 }: FindUsersOptions = {}) {
-  const where = ['users.deleted_at IS NULL', 'cu.company_id = ?'];
-  const values: Array<string | number> = [companyId];
+  const adminExpr = includeSystemAdmins ? 'sur.user_id IS NOT NULL' : '0';
+  const where = includeSystemAdmins
+    ? ['users.deleted_at IS NULL', '(cu.company_id = ? OR sur.user_id IS NOT NULL)']
+    : ['users.deleted_at IS NULL', 'cu.company_id = ?'];
+  const values: Array<string | number> = [companyId, companyId, companyId];
   if (search) {
     where.push('(users.email LIKE ? OR users.name LIKE ? OR d.name LIKE ? OR c.name LIKE ? OR cu.employee_code LIKE ?)');
     values.push(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`);
   }
-  if (status === 'active') where.push(`cu.membership_status = 'active' AND users.is_active = 1`);
-  if (status === 'inactive') where.push(`(cu.membership_status <> 'active' OR users.is_active = 0)`);
-  if (role) { where.push('cr.name = ?'); values.push(role); }
-  if (departmentId) { where.push('cu.department_id = ?'); values.push(departmentId); }
-  const joins = `FROM company_users cu JOIN users ON users.id = cu.user_id
-    JOIN companies c ON c.id = cu.company_id
+  if (status === 'active') where.push(includeSystemAdmins
+    ? `users.is_active = 1 AND (${adminExpr} OR cu.membership_status = 'active')`
+    : `cu.membership_status = 'active' AND users.is_active = 1`);
+  if (status === 'inactive') where.push(includeSystemAdmins
+    ? `(users.is_active = 0 OR (NOT (${adminExpr}) AND cu.membership_status <> 'active'))`
+    : `(cu.membership_status <> 'active' OR users.is_active = 0)`);
+  if (role) {
+    if (includeSystemAdmins && role.trim().toLowerCase() === 'admin') where.push(adminExpr);
+    else { where.push('cr.name = ?'); values.push(role); }
+  }
+  if (departmentId) {
+    if (includeSystemAdmins) {
+      where.push(`(cu.department_id = ? OR (${adminExpr} AND users.department_id = ?))`);
+      values.push(departmentId, departmentId);
+    } else { where.push('cu.department_id = ?'); values.push(departmentId); }
+  }
+  const joins = `FROM users
+    LEFT JOIN company_users cu ON cu.user_id = users.id AND cu.company_id = ?
+    JOIN companies c ON c.id = ?
+    LEFT JOIN companies uc ON uc.id = users.company_id
     LEFT JOIN departments d ON d.id = cu.department_id AND d.company_id = cu.company_id
+    LEFT JOIN departments ud ON ud.id = users.department_id AND ud.company_id = users.company_id
     LEFT JOIN company_user_roles cur ON cur.company_user_id = cu.id AND cur.company_id = cu.company_id
-    LEFT JOIN company_roles cr ON cr.id = cur.company_role_id AND cr.company_id = cu.company_id`;
+    LEFT JOIN company_roles cr ON cr.id = cur.company_role_id AND cr.company_id = cu.company_id${includeSystemAdmins ? `
+    LEFT JOIN system_user_roles sur ON sur.user_id = users.id AND sur.role_key = 'system_admin'` : ''}`;
   const filter = `WHERE ${where.join(' AND ')}`;
   const [countRows] = await db.query<(RowDataPacket & { total: number })[]>(`SELECT COUNT(DISTINCT users.id) AS total ${joins} ${filter}`, values);
   const [rows] = await db.query<UserRow[]>(
     `SELECT users.id, users.email, users.name, users.first_name AS firstName, users.last_name AS lastName,
-            cu.company_id AS companyId, c.name AS company, c.logo_url AS companyLogoUrl,
-            COALESCE(cr.name, '') AS role, d.name AS department, users.phone,
+            CASE WHEN ${adminExpr} THEN users.company_id ELSE cu.company_id END AS companyId,
+            CASE WHEN ${adminExpr} THEN uc.name ELSE c.name END AS company,
+            CASE WHEN ${adminExpr} THEN uc.logo_url ELSE c.logo_url END AS companyLogoUrl,
+            CASE WHEN ${adminExpr} THEN 'admin' ELSE COALESCE(cr.name, '') END AS role,
+            CASE WHEN ${adminExpr} THEN ud.name ELSE d.name END AS department, users.phone,
             users.avatar_path AS avatarPath, cu.employee_code AS employeeCode,
             DATE_FORMAT(cu.employment_start_date, '%Y-%m-%d') AS employmentStartDate,
             DATE_FORMAT(cu.appointed_date, '%Y-%m-%d') AS appointedDate,
             cu.sick_leave_days AS sickLeaveDays, cu.personal_leave_days AS personalLeaveDays,
             cu.vacation_leave_days AS vacationLeaveDays, cu.other_leave_days AS otherLeaveDays,
             cu.email_notifications_enabled AS emailNotificationsEnabled,
-            (users.is_active AND cu.membership_status = 'active') AS isActive,
+            CASE WHEN ${adminExpr} THEN users.is_active ELSE (users.is_active AND cu.membership_status = 'active') END AS isActive,
             users.created_at AS createdAt, users.updated_at AS updatedAt
        ${joins} ${filter} GROUP BY users.id, users.email, users.name, users.first_name, users.last_name,
-         cu.company_id, c.name, c.logo_url, cr.name, d.name, users.phone, users.avatar_path,
+         users.company_id, cu.company_id, c.name, c.logo_url, uc.name, uc.logo_url, cr.name, d.name, ud.name, users.phone, users.avatar_path,
          cu.employee_code, cu.employment_start_date, cu.appointed_date, cu.sick_leave_days,
          cu.personal_leave_days, cu.vacation_leave_days, cu.other_leave_days,
-         cu.email_notifications_enabled, users.is_active, cu.membership_status, users.created_at, users.updated_at
+         cu.email_notifications_enabled, users.is_active, cu.membership_status, users.created_at, users.updated_at${includeSystemAdmins ? ', sur.user_id' : ''}
        ORDER BY users.created_at DESC, users.id DESC LIMIT ? OFFSET ?`, [...values, limit, offset]);
   return { rows: rows.map(withAvatarUrl), total: Number(countRows[0]?.total ?? 0) };
 }
@@ -219,25 +242,36 @@ export async function setSystemAdmin(userId: number | string, isSystemAdmin: boo
   }
 }
 
-export async function findByIdForCompany(id: number | string, companyId: number) {
+export async function findByIdForCompany(id: number | string, companyId: number, includeSystemAdmins = false) {
+  const adminExpr = includeSystemAdmins ? 'sur.user_id IS NOT NULL' : '0';
   const [rows] = await db.query<UserRow[]>(
     `SELECT users.id, users.email, users.name, users.first_name AS firstName, users.last_name AS lastName,
-            cu.company_id AS companyId, c.name AS company, c.logo_url AS companyLogoUrl,
-            COALESCE(cr.name, '') AS role, d.name AS department, users.phone,
+            CASE WHEN ${adminExpr} THEN users.company_id ELSE cu.company_id END AS companyId,
+            CASE WHEN ${adminExpr} THEN uc.name ELSE c.name END AS company,
+            CASE WHEN ${adminExpr} THEN uc.logo_url ELSE c.logo_url END AS companyLogoUrl,
+            CASE WHEN ${adminExpr} THEN 'admin' ELSE COALESCE(cr.name, '') END AS role,
+            CASE WHEN ${adminExpr} THEN ud.name ELSE d.name END AS department, users.phone,
             users.avatar_path AS avatarPath, cu.employee_code AS employeeCode,
             DATE_FORMAT(cu.employment_start_date, '%Y-%m-%d') AS employmentStartDate,
             DATE_FORMAT(cu.appointed_date, '%Y-%m-%d') AS appointedDate,
             cu.sick_leave_days AS sickLeaveDays, cu.personal_leave_days AS personalLeaveDays,
             cu.vacation_leave_days AS vacationLeaveDays, cu.other_leave_days AS otherLeaveDays,
             cu.email_notifications_enabled AS emailNotificationsEnabled,
-            (users.is_active AND cu.membership_status = 'active') AS isActive,
+            CASE WHEN ${adminExpr} THEN users.is_active ELSE (users.is_active AND cu.membership_status = 'active') END AS isActive,
             users.created_at AS createdAt, users.updated_at AS updatedAt
-       FROM users JOIN company_users cu ON cu.user_id = users.id AND cu.company_id = ?
-       JOIN companies c ON c.id = cu.company_id
+       FROM users
+       LEFT JOIN company_users cu ON cu.user_id = users.id AND cu.company_id = ?
+       JOIN companies c ON c.id = ?
+       LEFT JOIN companies uc ON uc.id = users.company_id
        LEFT JOIN departments d ON d.id = cu.department_id AND d.company_id = cu.company_id
+       LEFT JOIN departments ud ON ud.id = users.department_id AND ud.company_id = users.company_id
        LEFT JOIN company_user_roles cur ON cur.company_user_id = cu.id AND cur.company_id = cu.company_id
-       LEFT JOIN company_roles cr ON cr.id = cur.company_role_id AND cr.company_id = cu.company_id
-      WHERE users.id = ? AND users.deleted_at IS NULL LIMIT 1`, [companyId, id]);
+       LEFT JOIN company_roles cr ON cr.id = cur.company_role_id AND cr.company_id = cu.company_id${includeSystemAdmins ? `
+       LEFT JOIN system_user_roles sur ON sur.user_id = users.id AND sur.role_key = 'system_admin'` : ''}
+      WHERE users.id = ? AND users.deleted_at IS NULL
+        AND ${includeSystemAdmins ? '(cu.company_id IS NOT NULL OR sur.user_id IS NOT NULL)' : 'cu.company_id IS NOT NULL'}
+      LIMIT 1`,
+    [companyId, companyId, id]);
   return rows[0] ? withAvatarUrl(rows[0]) : null;
 }
 
@@ -320,7 +354,7 @@ export async function create({
 }
 
 export async function updateForCompany(id: number | string, companyId: number, input: UserWriteInput, allowGlobalAccountState = false) {
-  const current = await findByIdForCompany(id, companyId);
+  const current = await findByIdForCompany(id, companyId, true);
   if (!current) return null;
   if (input.companyId !== undefined && input.companyId !== companyId) {
     throw httpError(400, 'Use company membership management to add a user to another company');
@@ -355,24 +389,37 @@ export async function updateForCompany(id: number | string, companyId: number, i
     const [membershipRows] = await connection.execute<(RowDataPacket & { id: number })[]>(
       `SELECT id FROM company_users WHERE user_id = ? AND company_id = ? LIMIT 1 FOR UPDATE`, [id, companyId]);
     const companyUserId = Number(membershipRows[0]?.id);
-    if (!companyUserId) throw httpError(404, 'Company membership not found');
+    let adminTarget = false;
+    if (!companyUserId) {
+      const [adminRows] = await connection.execute<RowDataPacket[]>(
+        `SELECT 1 FROM system_user_roles WHERE user_id = ? AND role_key = 'system_admin' LIMIT 1 FOR UPDATE`, [id]);
+      adminTarget = Boolean(adminRows[0]);
+      if (!adminTarget) throw httpError(404, 'Company membership not found');
+    }
     if (userSets.length) await connection.execute(`UPDATE users SET ${userSets.join(', ')} WHERE id = ?`, [...userValues, id]);
     if (allowGlobalAccountState && Object.hasOwn(input, 'isActive')) {
       await connection.execute(`UPDATE users SET is_active = ? WHERE id = ?`, [input.isActive ? 1 : 0, id]);
     } else if (Object.hasOwn(input, 'isActive')) {
-      await connection.execute(`UPDATE company_users SET membership_status = ? WHERE id = ? AND company_id = ?`, [input.isActive ? 'active' : 'suspended', companyUserId, companyId]);
+      if (adminTarget) await connection.execute(`UPDATE users SET is_active = ? WHERE id = ?`, [input.isActive ? 1 : 0, id]);
+      else await connection.execute(`UPDATE company_users SET membership_status = ? WHERE id = ? AND company_id = ?`, [input.isActive ? 'active' : 'suspended', companyUserId, companyId]);
     }
-    if (profileSets.length) await connection.execute(
+    if (profileSets.length && !adminTarget) await connection.execute(
       `UPDATE company_users SET ${profileSets.join(', ')} WHERE id = ? AND company_id = ?`, [...profileValues, companyUserId, companyId]);
     if (Object.hasOwn(input, 'department')) {
-      const departmentId = await resolveDepartmentId(input.department ?? null, companyId);
-      await connection.execute(`UPDATE company_users SET department_id = ? WHERE id = ? AND company_id = ?`, [departmentId, companyUserId, companyId]);
-      if (Number(current.companyId) === companyId) {
+      const departmentId = await resolveDepartmentId(input.department ?? null, adminTarget ? Number(current.companyId) : companyId);
+      if (adminTarget) {
         await connection.execute(`UPDATE users SET department_id = ? WHERE id = ?`, [departmentId, id]);
+      } else {
+        await connection.execute(`UPDATE company_users SET department_id = ? WHERE id = ? AND company_id = ?`, [departmentId, companyUserId, companyId]);
+        if (Number(current.companyId) === companyId) {
+          await connection.execute(`UPDATE users SET department_id = ? WHERE id = ?`, [departmentId, id]);
+        }
       }
     }
     if (input.role !== undefined) {
-      if (input.role.trim().toLowerCase() === 'admin') {
+      if (adminTarget) {
+        if (input.role.trim().toLowerCase() !== 'admin') throw httpError(400, 'Manage System Admin access separately');
+      } else if (input.role.trim().toLowerCase() === 'admin') {
         throw httpError(400, 'Manage System Admin access separately');
       } else {
         const [roles] = await connection.execute<(RowDataPacket & { id: number })[]>(
@@ -391,7 +438,32 @@ export async function updateForCompany(id: number | string, companyId: number, i
   } finally {
     connection.release();
   }
-  return findByIdForCompany(id, companyId);
+  return findByIdForCompany(id, companyId, true);
+}
+
+export async function deleteSystemAdminAccount(id: number | string, actorId?: number) {
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [adminRows] = await connection.execute<RowDataPacket[]>(
+      `SELECT 1 FROM system_user_roles WHERE user_id = ? AND role_key = 'system_admin' LIMIT 1 FOR UPDATE`, [id]);
+    if (!adminRows[0]) throw httpError(404, 'System Admin not found');
+    if (actorId !== undefined && Number(actorId) === Number(id)) throw httpError(409, 'You cannot delete your own account');
+    const [counts] = await connection.execute<(RowDataPacket & { total: number })[]>(
+      `SELECT COUNT(*) AS total FROM system_user_roles sur
+         JOIN users u ON u.id = sur.user_id
+        WHERE sur.role_key = 'system_admin' AND u.is_active = 1 AND u.deleted_at IS NULL`);
+    if (Number(counts[0]?.total ?? 0) <= 1) throw httpError(409, 'At least one active System Admin is required');
+    await connection.execute(`DELETE FROM system_user_roles WHERE user_id = ? AND role_key = 'system_admin'`, [id]);
+    await connection.execute(
+      `UPDATE users SET is_active = 0, deleted_at = CURRENT_TIMESTAMP WHERE id = ? AND deleted_at IS NULL`, [id]);
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
 }
 
 

@@ -100,7 +100,7 @@ export function UsersSection({ translations }: { translations: Translations }) {
     setLoading(true);
     setError("");
     try {
-      const usersResponse = await listUsers({ search, status, role: roleFilter, companyId: companyFilter, departmentId: departmentFilter, page, limit: pageSize });
+      const usersResponse = await listUsers({ search, status, role: roleFilter, companyId: companyFilter, departmentId: departmentFilter, page, limit: pageSize, includeSystemAdmins: isAdmin ? '1' : '0' });
       setUsers(usersResponse.data);
       setTotal(usersResponse.pagination.total);
     } catch (caught) {
@@ -327,6 +327,7 @@ export function UsersSection({ translations }: { translations: Translations }) {
         </select>
         <select className="users-filter-role" aria-label={settingsTranslations.userRoleFilter} value={roleFilter} onChange={(event) => { setRoleFilter(event.target.value); setPage(1); }}>
           <option value="all">{settingsTranslations.allRoles}</option>
+          {isAdmin && <option value="admin">admin</option>}
           {roles.filter((role) => role.name.trim().toLowerCase() !== 'admin').map((role) => <option key={role.id} value={role.name}>{role.name}</option>)}
         </select>
         <select className="users-filter-company" aria-label={settingsTranslations.companyFilter} value={companyFilter} disabled={isAdmin} onChange={(event) => {
@@ -596,6 +597,7 @@ function UserFormModal({
 }) {
   const settingsTranslations = translations.features.settingsUser;
   const confirm = useConfirmDialog();
+  const editingAdmin = editing?.role.trim().toLowerCase() === 'admin';
   const [avatarPreview, setAvatarPreview] = useState<string | null>(editing?.avatarUrl ?? null);
   const canRemoveAvatar = Boolean(editing?.avatarUrl) && (authenticatedUserId === editing?.id || canEdit);
   async function removeAvatarFor(id: number) {
@@ -749,21 +751,27 @@ function UserFormModal({
           </div>
           <label>
             {settingsTranslations.role}
-            <select
-              required
-              value={form.role}
-              onChange={(event) =>
-                onChange({ ...form, role: event.target.value as UserRole })
-              }
-            >
-              {roles
-                .filter((role) => Boolean(role.isActive) || role.name === form.role)
-                .map((role) => (
-                <option key={role.id} value={role.name}>
-                  {role.name}
-                </option>
-              ))}
-            </select>
+            {editingAdmin ? (
+              <select required disabled value="admin">
+                <option value="admin">admin</option>
+              </select>
+            ) : (
+              <select
+                required
+                value={form.role}
+                onChange={(event) =>
+                  onChange({ ...form, role: event.target.value as UserRole })
+                }
+              >
+                {roles
+                  .filter((role) => Boolean(role.isActive) || role.name === form.role)
+                  .map((role) => (
+                  <option key={role.id} value={role.name}>
+                    {role.name}
+                  </option>
+                ))}
+              </select>
+            )}
           </label>
           <ActiveStatusControl
             active={form.isActive}

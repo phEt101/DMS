@@ -64,7 +64,7 @@ export const requireAuth: RequestHandler = async (
     const isAdminSettingsRoute = context.isSystemAdmin && ['/companies', '/departments', '/roles', '/permissions', '/permissions/modules'].some((prefix) => req.path.startsWith(prefix));
     const companyModulesToCheck = sharedDocumentDetail ? ['documents', 'documents_pending'] : requiredModules
     const companyModuleEnabled = (await Promise.all(companyModulesToCheck.map((name) => authRepository.isCompanyModuleEnabled(requestedCompanyId, name)))).some(Boolean)
-    if (!isAdminSettingsRoute && !companyModuleEnabled) {
+    if (!isAdminSettingsRoute && !context.isSystemAdmin && !companyModuleEnabled) {
       throw httpError(403, "This module is disabled for the selected company");
     }
     const hasDocumentAccess = context.departmentModules.includes('documents') || context.departmentModules.includes('documents_pending')

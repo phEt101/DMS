@@ -169,6 +169,7 @@ export const index: RequestHandler = async (req, res) => {
     departmentId: optionalId(req.query.departmentId),
     limit,
     offset: (page - 1) * limit,
+    includeSystemAdmins: req.query.includeSystemAdmins === '1' && Boolean(req.user?.isSystemAdmin),
   });
   res.json({
     data: result.rows,
@@ -278,7 +279,7 @@ export const patchMembership: RequestHandler = async (req, res) => {
 };
 
 export const show: RequestHandler = async (req, res) => {
-  const data = await users.findByIdForCompany(routeParam(req.params.id), Number(req.user?.company.id));
+  const data = await users.findByIdForCompany(routeParam(req.params.id), Number(req.user?.company.id), Boolean(req.user?.isSystemAdmin));
   if (!data) throw httpError(404, "User not found");
   res.json({ data });
 }
@@ -320,7 +321,7 @@ export const store: RequestHandler = async (req, res) => {
 
 export const patch: RequestHandler = async (req, res) => {
   const id = routeParam(req.params.id);
-  const current = await users.findByIdForCompany(id, Number(req.user?.company.id));
+  const current = await users.findByIdForCompany(id, Number(req.user?.company.id), Boolean(req.user?.isSystemAdmin));
   if (!current) throw httpError(404, "User not found");
   const input = validate(req.body, { partial: true });
   if (input.companyId !== undefined && input.companyId !== current.companyId) {
@@ -370,8 +371,24 @@ export const patch: RequestHandler = async (req, res) => {
 
 export const destroy: RequestHandler = async (req, res) => {
   const id = routeParam(req.params.id);
-  const current = await users.findByIdForCompany(id, Number(req.user?.company.id));
+  const current = await users.findByIdForCompany(id, Number(req.user?.company.id), Boolean(req.user?.isSystemAdmin));
   if (!current) throw httpError(404, "User not found");
+  const memberships = await membershipRepository.findForUser(id);
+  const membership = memberships.find((row) => Number(row.companyId) === Number(req.user?.company.id));
+  if (!membership) {
+    await users.deleteSystemAdminAccount(id, req.user?.id);
+    await logActivity({
+      userId: req.user?.id, actorCompanyId: req.user?.company.id, targetCompanyId: req.user?.company.id,
+      module: "users",
+      action: "deleted",
+      entityType: "user",
+      entityId: id,
+      details: { name: current.name, email: current.email },
+      ipAddress: req.ip,
+    });
+    res.status(204).end();
+    return;
+  }
   const membershipId = await membershipRepository.endForCompany(id, Number(req.user?.company.id));
   await logActivity({
     userId: req.user?.id, actorCompanyId: req.user?.company.id, targetCompanyId: req.user?.company.id,

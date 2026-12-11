@@ -381,18 +381,18 @@ export default function Sidebar({
                     <div className="subnav" style={flyoutStyle}>
                       <strong className="subnav-title">{item.label}</strong>
                       {visibleProjectItems.map(({ key, label, moduleName }) => {
-                        const companyDisabled = Boolean(user?.isSystemAdmin && user.enabledCompanyModules && !user.enabledCompanyModules.includes(moduleName));
-                        const disabled = isModuleDisabled(configuredModuleIcons, moduleName) || companyDisabled;
+                        const deactivated = isModuleDisabled(configuredModuleIcons, moduleName);
+                        const blocked = deactivated && !user?.isSystemAdmin;
                         return <button
                           key={key}
-                          className={`nav-item nav-button ${activeItem === key ? 'is-active' : ''} ${disabled ? 'is-module-disabled' : ''}`}
-                          onClick={() => { if (!disabled) onNavigate?.(key); }}
-                          title={disabled ? sidebarTranslations.moduleDisabledHint : undefined}
-                          aria-disabled={disabled}
+                          className={`nav-item nav-button ${activeItem === key ? 'is-active' : ''} ${deactivated ? 'is-module-disabled' : ''}`}
+                          onClick={() => { if (!blocked) onNavigate?.(key); }}
+                          title={deactivated ? sidebarTranslations.moduleDisabledHint : undefined}
+                          aria-disabled={blocked}
                         >
                           <SidebarModuleIcon moduleName={moduleName} configuredIcons={configuredModuleIcons} />
                           <span>{label}</span>
-                          {disabled && <em className="module-disabled-tag">{sidebarTranslations.disabledShort}</em>}
+                          {deactivated && <em className="module-disabled-tag">{sidebarTranslations.disabledShort}</em>}
                         </button>;
                       })}
                     </div>
