@@ -24,7 +24,7 @@ export default function LoginPage({
   // รายการโดเมน + ชื่อย่อ: พิมพ์ @bo → boswell.co.th, @bi → gmoney.co.th
   const DOMAIN_ALIASES: Record<string, string> = {
     bo: "boswell.co.th",
-    bi: "bigmoney.co.th",
+    bi: "bigmoneyplus.co.th",
   };
   const DOMAIN_LIST = Array.from(new Set(Object.values(DOMAIN_ALIASES)));
   const [showDomains, setShowDomains] = useState(false);
