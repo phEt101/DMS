@@ -93,12 +93,13 @@ export const createRequest = (data: { kind: DocKind; values: FormValues; signatu
   return call<{ id: number; requestNo: string; status: Status }>('/', { method: 'POST', body: form })
 }
 // ยื่นแก้ไขเอกสารฉบับเดิมหลังถูกไม่อนุมัติ — คงเลขที่เอกสารและประวัติการพิจารณาเดิม
-export const resubmitRequest = (id: number, data: { kind: DocKind; values: FormValues; signature: string; rememberSignature: boolean }, medicalCertificate?: File, supportingDocuments: File[] = []) => {
+export const resubmitRequest = (id: number, data: { kind: DocKind; values: FormValues; signature: string; rememberSignature: boolean; recordVersion: number }, medicalCertificate?: File, supportingDocuments: File[] = []) => {
   const form = new FormData()
   form.set('kind', data.kind)
   form.set('values', JSON.stringify(apiValues(data.values)))
   form.set('signature', data.signature)
   form.set('rememberSignature', String(data.rememberSignature))
+  form.set('recordVersion', String(data.recordVersion))
   if (medicalCertificate) form.set('medicalCertificate', medicalCertificate)
   supportingDocuments.forEach((file) => form.append('supportingDocuments', file))
   return call<{ id: number; requestNo: string; status: Status; revisionNo: number }>(`/${id}/resubmit`, { method: 'POST', body: form })

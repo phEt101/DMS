@@ -12,7 +12,8 @@ import SaleActivityDetailModal from "./detail-modal";
 import { useConfirmDialog } from "../../components/confirm-dialog-provider";
 import { useToast } from "../../components/toast-provider";
 import DocRejectModal from "../doc/all-documents/components/doc-reject-modal";
-import { getPolicy } from "../doc/services/employee-requests.service";
+import { getMySignature, getPolicy } from "../doc/services/employee-requests.service";
+import SaleApprovalSignatureModal from "./approval-signature-modal";
 
 const fields = [
   ["activity_date", "วันที่", "date", 10],
@@ -39,11 +40,29 @@ type ActivityRow = Record<(typeof fields)[number][0], string> & {
   activity_type: "outside" | "internal";
   current_approver_id?: number | null;
   employee_department?: string | null;
+  revision_no?: number | null;
+  source_revision_no?: number | null;
+  source_request_no?: string | null;
+  source_rejected_stage?: string | null;
+  source_rejection_note?: string | null;
+  rejection_reason?: string | null;
+  review_history?: ReviewEvent[];
+};
+type ReviewEvent = {
+  id?: number;
+  round_no?: number | null;
+  stage?: string | null;
+  action?: string | null;
+  note?: string | null;
+  created_at?: string | null;
+  actor_name?: string | null;
 };
 type Row = ActivityRow & { items?: ActivityRow[] };
 const statusClass = (status: string) =>
   status === "approved"
     ? "is-done"
+    : status === "resubmitted"
+      ? "is-revised"
     : status === "rejected" || status === "cancelled"
       ? "is-cancelled"
       : "is-submitted";
@@ -67,6 +86,7 @@ export default function SaleActivityPage({
   const [employees, setEmployees] = useState<Array<[string, string]>>([]);
   const [employee, setEmployee] = useState("");
   const [status, setStatus] = useState("");
+  const [reportPeriod, setReportPeriod] = useState<"week" | "month">("week");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -92,6 +112,8 @@ export default function SaleActivityPage({
   const [selectedRow, setSelectedRow] = useState<Row | null>(null);
   const [reviewAction, setReviewAction] = useState<"reject" | null>(null);
   const [reviewSubmitting, setReviewSubmitting] = useState(false);
+  const [approvalSignatureOpen, setApprovalSignatureOpen] = useState(false);
+  const [savedSignature, setSavedSignature] = useState("");
   const [editingRow, setEditingRow] = useState<Row | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -112,6 +134,7 @@ export default function SaleActivityPage({
     employee: language === "th" ? "พนักงาน" : "Employee",
     department: language === "th" ? "แผนก" : "Department",
     status: language === "th" ? "สถานะ" : "Status",
+    statusResubmitted: language === "th" ? "ยื่นแก้ไขใหม่" : "Resubmitted",
     statusAll: language === "th" ? "ทุกสถานะ" : "All statuses",
     from: language === "th" ? "วันที่" : "Date",
     to: language === "th" ? "ถึงวันที่" : "To date",
@@ -122,12 +145,13 @@ export default function SaleActivityPage({
     position: language === "th" ? "ตำแหน่ง" : "Position",
     phone: language === "th" ? "เบอร์โทรลูกค้า" : "Customer phone",
     detailLabel: language === "th" ? "รายละเอียดงาน" : "Work details",
-    history: language === "th" ? "หมายเหตุ" : "Notes",
+    history: language === "th" ? "ประวัติ" : "History",
     mine: language === "th" ? "รายการของฉัน" : "My records",
     related: language === "th" ? "รายการที่เกี่ยวข้อง" : "Related records",
     cancel: language === "th" ? "ยกเลิก" : "Cancel",
     cancelRequest: language === "th" ? "ยกเลิกคำขอ" : "Cancel request",
     edit: language === "th" ? "แก้ไข" : "Edit",
+    resubmit: language === "th" ? "แก้ไขและยื่นใหม่" : "Edit and resubmit",
     approve: language === "th" ? "อนุมัติ" : "Approve",
     reject: language === "th" ? "ไม่อนุมัติ" : "Reject",
     noteRequired: language === "th" ? "กรุณาระบุรายละเอียดที่ต้องการ" : "Please enter the requested information",
@@ -139,6 +163,35 @@ export default function SaleActivityPage({
     editSuccess: language === "th" ? "แก้ไขรายการแล้ว" : "Work record updated",
     resubmitSuccess: language === "th" ? "แก้ไขและส่งกลับเพื่อพิจารณาแล้ว" : "Updated and resubmitted for review",
     cancelSuccess: language === "th" ? "ยกเลิกรายการแล้ว" : "Work record cancelled",
+    revisionNo: language === "th" ? "แก้ไขครั้งที่ {n}" : "Revision {n}",
+    reviewHistory: language === "th" ? "ประวัติการพิจารณา" : "Review history",
+    reviewRound: language === "th" ? "รอบที่" : "Round",
+    rejectionReason: language === "th" ? "เหตุผลที่ไม่อนุมัติ" : "Rejection reason",
+    reviewSubmitted: language === "th" ? "ยื่นคำขอ" : "Submitted",
+    reviewResubmitted: language === "th" ? "แก้ไขและยื่นใหม่" : "Resubmitted",
+    reviewApproved: language === "th" ? "อนุมัติ" : "Approved",
+    reviewRejected: language === "th" ? "ไม่อนุมัติ" : "Rejected",
+    reviewRequestedInfo: language === "th" ? "ขอข้อมูลเพิ่มเติม" : "More information requested",
+    reviewCancelled: language === "th" ? "ยกเลิกคำขอ" : "Cancelled",
+    reviewEdited: language === "th" ? "แก้ไขข้อมูล" : "Edited",
+    noReviewHistory: language === "th" ? "ยังไม่มีประวัติการพิจารณา" : "No review history",
+    workflow: language === "th" ? "ขั้นตอนการพิจารณา" : "Workflow",
+    portraits: language === "th" ? "รูปผู้เกี่ยวข้อง" : "People involved",
+    signature: language === "th" ? "ลายเซ็น" : "Signatures",
+    submitted: language === "th" ? "ผู้ยื่น" : "Submitter",
+    manager: language === "th" ? "ผู้จัดการแผนก" : "Department manager",
+    hr: "HR",
+    executive: language === "th" ? "ผู้บริหาร" : "Executive",
+    waiting: language === "th" ? "รอดำเนินการ" : "Waiting",
+    notStarted: language === "th" ? "ยังไม่เริ่ม" : "Not started",
+    rejectedBy: language === "th" ? "โดย" : "By",
+    request: language === "th" ? "รายละเอียดคำขอ" : "Request details",
+    submitterInfo: language === "th" ? "ข้อมูลผู้ยื่น" : "Submitter information",
+    kind: language === "th" ? "ประเภทการบันทึก" : "Record type",
+    number: language === "th" ? "เลขที่รายการ" : "Record no.",
+    submittedAt: language === "th" ? "ยื่นเมื่อ" : "Submitted",
+    close: language === "th" ? "ปิด" : "Close",
+    infoRequestTitle: language === "th" ? "ขอข้อมูลเพิ่มเติม" : "More information requested",
     ...((_translations as any).features?.seleActivity ?? {}),
   };
   const statusLabel = (status: string) =>
@@ -166,6 +219,51 @@ export default function SaleActivityPage({
     row.address,
     row.details,
   ].filter(Boolean).join(" · ") || ui.detail;
+  const recordNo = (row: Row) => row.source_request_no || `SALE-${String(row.id).padStart(6, "0")}`;
+  const revisionNumber = (row: Row) => {
+    const ownRevision = Number(row.revision_no ?? 0);
+    const sourceRevision = Number(row.source_revision_no ?? 0);
+    return ownRevision > 0 ? ownRevision : sourceRevision;
+  };
+  // Match the document list: a revised record is shown as "resubmitted" only
+  // while it has returned to the department-manager step. Once it advances,
+  // show the real current workflow status (for example, waiting for HR).
+  const displayStatus = (row: Row) =>
+    revisionNumber(row) > 0 && row.status === "pending_manager" ? "resubmitted" : row.status;
+  const displayStatusLabel = (row: Row) =>
+    displayStatus(row) === "resubmitted" ? ui.statusResubmitted : statusLabel(row.status);
+  const rejectionNote = (row: Row) => {
+    const latestRejected = [...(row.review_history ?? [])]
+      .reverse()
+      .find((event) => event.action === "rejected" && event.note);
+    return row.rejection_reason || row.source_rejection_note || latestRejected?.note || "";
+  };
+  const stageLabel = (stage?: string | null) => ({
+    manager: ui.manager,
+    pending_manager: ui.manager,
+    hr: ui.hr,
+    pending_hr: ui.hr,
+    executive: ui.executive,
+    pending_executive: ui.executive,
+  } as Record<string, string | undefined>)[stage ?? ""] ?? "";
+  const statusDetail = (row: Row) => {
+    const stage = stageLabel(
+      row.status === "rejected"
+        ? row.review_history?.slice().reverse().find((event) => event.action === "rejected")?.stage || row.source_rejected_stage
+        : row.status,
+    );
+    if (row.status === "rejected") {
+      const rejectedAt = row.review_history?.slice().reverse().find((event) => event.action === "rejected")?.created_at;
+      return [stage ? `${ui.rejectedBy} ${stage}` : "", rejectedAt ? dateText(String(rejectedAt).slice(0, 10)) : ""].filter(Boolean).join(" · ");
+    }
+    if (["pending_manager", "pending_hr", "pending_executive"].includes(row.status)) {
+      return [ui.waiting, stage].filter(Boolean).join(" · ");
+    }
+    return "";
+  };
+  const recordStatusClass = (row: Row) => {
+    return statusClass(displayStatus(row));
+  };
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -181,19 +279,26 @@ export default function SaleActivityPage({
     request(`/sale-activity${params.toString() ? `?${params.toString()}` : ""}`)
       .then((result) => {
         if (cancelled) return;
-        const grouped = new Map<string, Row>();
-        (result.data as ActivityRow[]).forEach((item) => {
-          const key = item.activity_type === "internal" && item.batch_id != null
-            ? `batch:${item.batch_id}`
-            : `row:${item.id}`;
-          const existing = grouped.get(key);
-          if (existing) {
-            existing.items = [...(existing.items ?? [existing]), item];
-          } else {
-            grouped.set(key, { ...item, items: [item] });
-          }
-        });
-        setRows(Array.from(grouped.values()));
+        const activities = result.data as ActivityRow[];
+        if (mode === "report") {
+          // Reports show each work item as its own row, including items from
+          // an internal-work batch.
+          setRows(activities.map((item) => ({ ...item, items: [item] })));
+        } else {
+          const grouped = new Map<string, Row>();
+          activities.forEach((item) => {
+            const key = item.activity_type === "internal" && item.batch_id != null
+              ? `batch:${item.batch_id}`
+              : `row:${item.id}`;
+            const existing = grouped.get(key);
+            if (existing) {
+              existing.items = [...(existing.items ?? [existing]), item];
+            } else {
+              grouped.set(key, { ...item, items: [item] });
+            }
+          });
+          setRows(Array.from(grouped.values()));
+        }
         const options: Array<[string, string]> = result.employees.map(
           (person: { id: number; name: string }) => [
             String(person.id),
@@ -235,17 +340,22 @@ export default function SaleActivityPage({
     setSaving(true);
     setError("");
     const wasEditing = Boolean(editingRow);
+    const isResubmitting = editingRow?.status === "rejected";
+    const isDocumentResubmission = isResubmitting && editingRow?.source_type === "document";
     try {
       if (wasEditing) data = { ...data, record_version: String(editingRow!.record_version) };
-      await request(wasEditing ? `/sale-activity/${editingRow!.id}` : "/sale-activity", {
-        method: wasEditing ? "PUT" : "POST",
+      const endpoint = isDocumentResubmission
+        ? `/sale-activity/${editingRow!.id}/resubmit`
+        : wasEditing ? `/sale-activity/${editingRow!.id}` : "/sale-activity";
+      await request(endpoint, {
+        method: isDocumentResubmission ? "POST" : wasEditing ? "PUT" : "POST",
         body: JSON.stringify(data),
       });
       setEmployee("");
       setOpen(false);
       setEditingRow(null);
       setRevision((value) => value + 1);
-      showToast(wasEditing ? ui.editSuccess : ui.saveSuccess, "success");
+      showToast(isResubmitting ? ui.resubmitSuccess : wasEditing ? ui.editSuccess : ui.saveSuccess, "success");
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : ui.empty;
       setError(message);
@@ -258,6 +368,39 @@ export default function SaleActivityPage({
     (row) => !employee || String(row.user_id) === employee,
   );
   const visibleRows = filteredRows.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const reportRows = [...filteredRows].sort((left, right) => {
+    const dateCompare = String(left.activity_date).localeCompare(String(right.activity_date));
+    if (dateCompare !== 0) return dateCompare;
+    return String(left.start_time ?? "").localeCompare(String(right.start_time ?? ""));
+  });
+  const reportDate = (value: string) => {
+    if (!value) return "—";
+    return new Intl.DateTimeFormat(language === "th" ? "th-TH" : "en-GB", {
+      day: "2-digit", month: "short", year: "numeric",
+    }).format(new Date(`${value.slice(0, 10)}T00:00:00`)).replace(/\s+/g, "/");
+  };
+  const reportDateRange = from || to
+    ? `${from ? reportDate(from) : "—"} – ${to ? reportDate(to) : "—"}`
+    : (language === "th" ? "ทุกช่วงเวลา" : "All dates");
+  const setPeriodRange = (next: "week" | "month") => {
+    setReportPeriod(next);
+    const anchor = new Date(`${(from || new Date().toISOString().slice(0, 10))}T12:00:00`);
+    if (next === "month") {
+      const start = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
+      const end = new Date(anchor.getFullYear(), anchor.getMonth() + 1, 0);
+      setFrom(start.toISOString().slice(0, 10));
+      setTo(end.toISOString().slice(0, 10));
+      return;
+    }
+    const day = anchor.getDay();
+    const mondayOffset = day === 0 ? -6 : 1 - day;
+    const start = new Date(anchor);
+    start.setDate(anchor.getDate() + mondayOffset);
+    const end = new Date(start);
+    end.setDate(start.getDate() + 6);
+    setFrom(start.toISOString().slice(0, 10));
+    setTo(end.toISOString().slice(0, 10));
+  };
   async function cancelSelected() {
     if (!selectedRow) return;
     const confirmed = await confirm({
@@ -279,15 +422,36 @@ export default function SaleActivityPage({
       showToast(caught instanceof Error ? caught.message : ui.empty, "error");
     }
   }
-  async function decideSelected(action: "approve" | "reject", note = "") {
+  async function openApprovalSignature() {
+    if (!selectedRow) return;
+    setApprovalSignatureOpen(true);
+    try {
+      const result = await getMySignature();
+      setSavedSignature(result.signature ?? "");
+    } catch {
+      setSavedSignature("");
+    }
+  }
+  async function decideSelected(
+    action: "approve" | "reject",
+    note = "",
+    signature = "",
+    rememberSignature = false,
+  ) {
     if (!selectedRow) return;
     setReviewSubmitting(true);
     try {
       await request(`/sale-activity/${selectedRow.id}/${action}`, {
         method: "POST",
-        body: JSON.stringify({ note, record_version: selectedRow.record_version }),
+        body: JSON.stringify({
+          note,
+          signature: action === "approve" ? signature : undefined,
+          rememberSignature: action === "approve" ? rememberSignature : false,
+          record_version: selectedRow.record_version,
+        }),
       });
       setReviewAction(null);
+      setApprovalSignatureOpen(false);
       setSelectedRow(null);
       setRevision((value) => value + 1);
       showToast(action === "approve" ? ui.approveSuccess : ui.rejectSuccess, "success");
@@ -300,9 +464,16 @@ export default function SaleActivityPage({
   const isCreatePage = mode === "create";
   const isPendingPage = mode === "pending";
   const isRecordListPage = isCreatePage || isPendingPage;
+  const canResubmitRow = (row: Row) =>
+    isCreatePage && row.status === "rejected" && Number(row.user_id) === Number(user?.id);
+  const openResubmit = (row: Row) => {
+    setSelectedRow(null);
+    setEditingRow(row);
+    setOpen(true);
+  };
   return (
     <section
-      className={`feature-page feature-page--wide documents-page sele-activity-page ${isRecordListPage ? "sele-create-page" : ""}`}
+      className={`feature-page feature-page--wide documents-page sele-activity-page ${isRecordListPage ? "sele-create-page" : ""} ${mode === "report" ? "sele-report-page" : ""}`}
     >
       <p className="feature-kicker">{ui.general}</p>
       <div className="documents-heading">
@@ -440,11 +611,21 @@ export default function SaleActivityPage({
                 {ui.apply}
               </button></div>
             </div>
-          )}
+            )}
         </div>
       )}
       {!isCreatePage && !isPendingPage && (
         <div className="sele-controls">
+          <label>
+            {language === "th" ? "ช่วงเวลา" : "Period"}
+            <select
+              value={reportPeriod}
+              onChange={(event) => setPeriodRange(event.target.value as "week" | "month")}
+            >
+              <option value="week">{language === "th" ? "สัปดาห์" : "Week"}</option>
+              <option value="month">{language === "th" ? "เดือน" : "Month"}</option>
+            </select>
+          </label>
           <label>
             {ui.employee}
             <select
@@ -492,8 +673,8 @@ export default function SaleActivityPage({
               onChange={(event) => setTo(event.target.value)}
             />
           </label>
-          {!isCreatePage && !isPendingPage && canCreate && (
-            <button type="button" onClick={() => { setEditingRow(null); setOpen(true); }}>
+          {isCreatePage && canCreate && (
+            <button type="button" className="documents-primary sele-primary-action" onClick={() => { setEditingRow(null); setOpen(true); }}>
               {ui.add}
             </button>
           )}
@@ -516,14 +697,72 @@ export default function SaleActivityPage({
         <p role="status">{ui.loading}</p>
       ) : (
         <>
-          {!isCreatePage && visibleRows.length > 0 && (
+          {!isCreatePage && mode !== "report" && visibleRows.length > 0 && (
             <p>{filteredRows.length} {ui.records}</p>
           )}
-          {isRecordListPage && viewMode === "card" && visibleRows.length > 0 && (
+          {mode === "report" ? (
+            <div className="outing-report-sheets sale-report-sheets">
+              <div className="outing-report-paper sale-report-paper">
+                <div className="sale-report-heading">
+                  <h2>{reportPeriod === "week" ? "Weekly Sale Report" : "Monthly Sale Report"}</h2>
+                  <p>{language === "th" ? "Sale" : "Sale"} : {employee ? employees.find(([id]) => id === employee)?.[1] : (language === "th" ? "ทุกคน" : "All")}</p>
+                  <p>Date : {reportDateRange}</p>
+                </div>
+                <div className="sale-report-table-wrap">
+                  <table className="sale-report-table">
+                    <colgroup>
+                      <col className="sale-report-col-date" />
+                      <col className="sale-report-col-time" />
+                      <col className="sale-report-col-company" />
+                      <col className="sale-report-col-address" />
+                      <col className="sale-report-col-project" />
+                      <col className="sale-report-col-customer" />
+                      <col className="sale-report-col-position" />
+                      <col className="sale-report-col-phone" />
+                      <col className="sale-report-col-details" />
+                      <col className="sale-report-col-notes" />
+                    </colgroup>
+                    <thead>
+                      <tr>
+                        <th>{language === "th" ? "วันที่" : "Date"}</th>
+                        <th>{language === "th" ? "เวลา" : "Time"}</th>
+                        <th>{ui.company}</th>
+                        <th>{ui.address}</th>
+                        <th>{ui.project}</th>
+                        <th>{ui.customerName}</th>
+                        <th>{ui.position}</th>
+                        <th>{ui.phone}</th>
+                        <th>{ui.detailLabel}</th>
+                        <th>{language === "th" ? "หมายเหตุ" : "Notes"}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {reportRows.length === 0 ? (
+                        <tr><td colSpan={10} className="sale-report-empty">{ui.empty}</td></tr>
+                      ) : reportRows.map((row) => (
+                        <tr key={row.id}>
+                          <td>{reportDate(row.activity_date)}</td>
+                          <td>{row.start_time || row.end_time ? `${String(row.start_time ?? "").slice(0, 5)}–${String(row.end_time ?? "").slice(0, 5)}` : "—"}</td>
+                          <td>{row.customer_company || "—"}</td>
+                          <td>{row.address || "—"}</td>
+                          <td>{row.project || "—"}</td>
+                          <td>{row.customer_name || "—"}</td>
+                          <td>{row.position || "—"}</td>
+                          <td>{row.phone || "—"}</td>
+                          <td>{row.details || "—"}</td>
+                          <td>{row.notes || "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          ) : isRecordListPage && viewMode === "card" && visibleRows.length > 0 ? (
             <div className="dms-card-grid dms-survey-grid documents-survey-grid">
               {visibleRows.map((row) => (
                   <article
-                  className="dms-project-card documents-survey-card"
+                  className={`dms-project-card documents-survey-card${displayStatus(row) === "resubmitted" ? " is-revised" : ""}`}
                   role="button" tabIndex={0} onClick={() => setSelectedRow(row)}
                   key={row.id}
                 >
@@ -531,63 +770,79 @@ export default function SaleActivityPage({
                     <span className={`dms-project-icon-pill sele-activity-type-icon is-${row.activity_type}`}>{row.activity_type === "internal" ? "⌂" : "↗"}</span>
                     <div className="dms-project-actions">
                       <span
-                        className={`dms-card-status ${statusClass(row.status)}`}
+                        className={`dms-card-status ${recordStatusClass(row)}`}
                       >
-                        {statusLabel(row.status)}
+                        {displayStatusLabel(row)}
                       </span>
                     </div>
                   </div>
                   <h3 className="dms-card-name">
                     {rowTitle(row)}
                   </h3>
+                  {rejectionNote(row) && (
+                    <p className="documents-rejection-preview">
+                      <b>{ui.rejectionReason}:</b> {rejectionNote(row)}
+                    </p>
+                  )}
                   <div className="dms-card-foot">
                     <div className="dms-card-meta">
-                      {activityLabel(row.activity_type)}
+                      {recordNo(row)} · {activityLabel(row.activity_type)} · {dateText(row.activity_date)}
                     </div>
-                    <div className="dms-card-line">
-                      {row.employee_name}
-                    </div>
-                    <div className="dms-card-line sele-card-date-line">
-                      {dateTimeLabel(row)}
-                    </div>
-                    <div className="dms-card-line">
-                      {rowSummary(row)}
-                    </div>
+                    {revisionNumber(row) > 0 && (
+                      <span className="documents-revision-badge">{String(ui.revisionNo).replace("{n}", String(revisionNumber(row)))}</span>
+                    )}
+                    <div className="dms-card-line">{row.employee_name}{row.employee_department ? ` · ${row.employee_department}` : ""}</div>
+                    <div className="dms-card-line">{rowSummary(row)}</div>
+                    <div className="documents-card-history"><span className="documents-history-none">—</span></div>
+                    {canResubmitRow(row) && (
+                      <button
+                        type="button"
+                        className="documents-edit-rejected"
+                        onClick={(event) => { event.stopPropagation(); openResubmit(row); }}
+                      >
+                        {ui.resubmit}
+                      </button>
+                    )}
                   </div>
                 </article>
               ))}
             </div>
-          )}
-          {(!isRecordListPage ||
+          ) : null}
+          {mode !== "report" && (!isRecordListPage ||
             viewMode === "list" ||
             visibleRows.length === 0) && (
             <div className="sele-sheet dms-project-table-wrap">
               <table className="dms-project-table documents-documents-table">
                 <thead>
                   <tr>
-                    <th>{ui.numberType}</th><th>{ui.detailLabel}</th><th>{ui.submitter}</th><th>{ui.status}</th>
+                    <th>{ui.numberType}</th>
+                    <th>{ui.detailLabel}</th>
+                    <th>{ui.submitter}</th>
+                    <th>{ui.status}</th>
+                    <th>{ui.history}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {visibleRows.length === 0 && (
                     <tr>
-                      <td colSpan={4} className="sele-empty">
+                      <td colSpan={5} className="sele-empty">
                         {ui.empty}
                       </td>
                     </tr>
                   )}
                   {visibleRows.map((row) => (
-                    <tr key={row.id} onClick={() => setSelectedRow(row)} className="sele-clickable-row">
+                    <tr key={row.id} onClick={() => setSelectedRow(row)} className={`sele-clickable-row${displayStatus(row) === "resubmitted" ? " is-revised" : ""}`}>
                       <td>
                         <div className="dms-table-document">
                           <span className={`dms-project-icon-pill sele-activity-type-icon is-${row.activity_type}`}>{row.activity_type === "internal" ? "⌂" : "↗"}</span>
-                          <span>
-                            {activityLabel(row.activity_type)}
-                          </span>
+                          <span>{recordNo(row)} · {activityLabel(row.activity_type)}</span>
                         </div>
                         <small className="documents-table-submitted">
-                          {dateTimeLabel(row)}
+                          {dateText(row.activity_date)}
                         </small>
+                        {revisionNumber(row) > 0 && (
+                          <span className="documents-revision-badge">{String(ui.revisionNo).replace("{n}", String(revisionNumber(row)))}</span>
+                        )}
                       </td>
                       <td>
                         <span className="documents-table-title">
@@ -596,16 +851,35 @@ export default function SaleActivityPage({
                         <small className="documents-table-summary">
                           {rowSummary(row)}
                         </small>
+                        {rejectionNote(row) && (
+                          <p className="documents-rejection-preview">
+                            <b>{ui.rejectionReason}:</b> {rejectionNote(row)}
+                          </p>
+                        )}
                       </td>
                       <td>
                         {row.employee_name}
+                        <small className="documents-table-summary">{row.employee_department || "—"}</small>
                       </td>
                       <td>
                         <span
-                          className={`dms-card-status ${statusClass(row.status)}`}
+                          className={`dms-card-status ${recordStatusClass(row)}`}
                         >
-                          {statusLabel(row.status)}
+                          {displayStatusLabel(row)}
                         </span>
+                        {statusDetail(row) && <small className="documents-table-stage">{statusDetail(row)}</small>}
+                      </td>
+                      <td>
+                        <div className="documents-history-cell"><span className="documents-history-none">—</span></div>
+                        {canResubmitRow(row) && (
+                          <button
+                            type="button"
+                            className="documents-edit-rejected"
+                            onClick={(event) => { event.stopPropagation(); openResubmit(row); }}
+                          >
+                            {ui.resubmit}
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -644,14 +918,14 @@ export default function SaleActivityPage({
         allowEdit={(() => {
           const pending = ["draft", "pending_manager", "pending_hr", "pending_executive"].includes(selectedRow.status);
           const isOwner = Number(selectedRow.user_id) === Number(user?.id);
-          const isAdmin = user?.role.name.trim().toLowerCase() === "admin";
-          return pending && (isOwner || isAdmin) && selectedRow.source_type === "sale" && !isPendingPage;
+          return pending && isOwner && selectedRow.source_type === "sale" && !isPendingPage;
         })()}
-        ui={{ detail: ui.detail, submitter: ui.submitter, employee: ui.employee, status: ui.status, from: ui.from, start: ui.start, end: ui.end, detailLabel: ui.detailLabel, item: ui.item ?? (language === 'th' ? 'รายการงาน' : 'Work item'), to: ui.to, company: ui.company, address: ui.address, project: ui.project, customerName: ui.customerName, position: ui.position, phone: ui.phone, details: ui.details, notes: ui.notes, history: ui.history, cancel: ui.cancel, cancelRequest: ui.cancelRequest, edit: ui.edit, approve: ui.approve, reject: ui.reject, internal: ui.internal, outside: ui.outside, statusDraft: ui.statusDraft, statusPendingManager: ui.statusPendingManager, statusPendingHr: ui.statusPendingHr, statusPendingExecutive: ui.statusPendingExecutive, statusApproved: ui.statusApproved, statusRejected: ui.statusRejected, statusCancelled: ui.statusCancelled }}
+        allowResubmit={selectedRow.status === "rejected" && Number(selectedRow.user_id) === Number(user?.id) && !isPendingPage}
+        ui={{ detail: ui.detail, submitter: ui.submitter, employee: ui.employee, department: ui.department, status: ui.status, from: ui.from, start: ui.start, end: ui.end, detailLabel: ui.detailLabel, item: ui.item ?? (language === 'th' ? 'รายการงาน' : 'Work item'), to: ui.to, company: ui.company, address: ui.address, project: ui.project, customerName: ui.customerName, position: ui.position, phone: ui.phone, details: ui.details, notes: ui.notes, history: ui.history, cancel: ui.cancel, cancelRequest: ui.cancelRequest, edit: ui.edit, resubmit: ui.resubmit, approve: ui.approve, reject: ui.reject, internal: ui.internal, outside: ui.outside, statusDraft: ui.statusDraft, statusPendingManager: ui.statusPendingManager, statusPendingHr: ui.statusPendingHr, statusPendingExecutive: ui.statusPendingExecutive, statusApproved: ui.statusApproved, statusRejected: ui.statusRejected, statusCancelled: ui.statusCancelled, revisionNo: ui.revisionNo, reviewHistory: ui.reviewHistory, reviewRound: ui.reviewRound, rejectionReason: ui.rejectionReason, reviewSubmitted: ui.reviewSubmitted, reviewResubmitted: ui.reviewResubmitted, reviewApproved: ui.reviewApproved, reviewRejected: ui.reviewRejected, reviewRequestedInfo: ui.reviewRequestedInfo, reviewCancelled: ui.reviewCancelled, reviewEdited: ui.reviewEdited, noReviewHistory: ui.noReviewHistory, workflow: ui.workflow, portraits: ui.portraits, signature: ui.signature, submitted: ui.submitted, manager: ui.manager, hr: ui.hr, executive: ui.executive, waiting: ui.waiting, notStarted: ui.notStarted, rejectedBy: ui.rejectedBy, request: ui.request, submitterInfo: ui.submitterInfo, kind: ui.kind, number: ui.number, submittedAt: ui.submittedAt, close: ui.close, infoRequestTitle: ui.infoRequestTitle }}
         onClose={() => setSelectedRow(null)}
         onCancel={cancelSelected}
         onEdit={() => { setSelectedRow(null); setEditingRow(selectedRow); setOpen(true); }}
-        onApprove={() => void decideSelected("approve")}
+        onApprove={() => void openApprovalSignature()}
         onReject={() => setReviewAction("reject")}
       />}
       {reviewAction && selectedRow && <DocRejectModal
@@ -672,6 +946,16 @@ export default function SaleActivityPage({
             confirm: ui.reject,
           },
         }}
+      />}
+      {selectedRow && approvalSignatureOpen && <SaleApprovalSignatureModal
+        open
+        language={language}
+        savedSignature={savedSignature}
+        submitting={reviewSubmitting}
+        title={language === "th" ? "แนบลายเซ็นอนุมัติ" : "Attach approval signature"}
+        subtitle={`${rowTitle(selectedRow)} · ${selectedRow.employee_name}`}
+        onClose={() => { if (!reviewSubmitting) setApprovalSignatureOpen(false); }}
+        onConfirm={(signature, remember) => void decideSelected("approve", "", signature, remember)}
       />}
     </section>
   );

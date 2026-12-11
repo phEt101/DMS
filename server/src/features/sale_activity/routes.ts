@@ -4,6 +4,7 @@ import { db } from '../../config/database.js'
 import { asyncHandler, httpError } from '../../middleware/errors.js'
 import {
   checkSignature,
+  decideLinkedEmployeeRequest,
   rememberUserSignature,
   resolveEmployeeRequestFlow,
   storeSignatureImage,
@@ -96,8 +97,8 @@ async function createOutsideEmployeeRequest(
   const [requestResult] = await conn.execute(
     `INSERT INTO employee_requests
       (company_id, request_no, kind, employee_user_id, department_id, manager_user_id,
-       executive_user_id, policy_id, status, flow_json, start_date, end_date, days, reason, resubmitted_from_id)
-     VALUES (?, ?, 'outing', ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, NULL)`,
+       executive_user_id, policy_id, status, flow_json, start_date, end_date, days, reason)
+     VALUES (?, ?, 'outing', ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
     [user.company.id, requestNo, user.id, submitter.department_id ?? null, managerUserId, flow.executiveUserId,
       policy?.id ?? null, requestStatus, flow.flowJson, date, date, details || project || customerCompany || null],
   )
@@ -179,6 +180,186 @@ async function createOutsideEmployeeRequest(
   }
 }
 
+/**
+ * แก้ไขและยื่นใหม่คำขอนอกสถานที่เดิมจาก SALE
+ *
+ * การยื่นใหม่ต้องคง request_id/request_no และ sale_activity.id เดิมไว้
+ * เพียงบันทึกรอบเก่าเป็นประวัติ แล้วล้างผลพิจารณาเพื่อเริ่มรอบใหม่
+ */
+async function resubmitOutsideEmployeeRequest(
+  conn: any,
+  user: any,
+  requestId: number,
+  expectedRequestVersion: number,
+  values: string[],
+  signature: string | null,
+  rememberSignature: boolean,
+) {
+  const [date = '', start = '', end = '', customerCompany = '', address = '', project = '', customerName = '', position = '', phone = '', details = '', notes = ''] = values
+  const [requestRows] = await conn.query(
+    `SELECT r.id, r.request_no, r.kind, r.employee_user_id, r.department_id,
+            r.manager_user_id, r.executive_user_id, r.policy_id, r.status,
+            r.record_version, r.revision_no, r.rejected_stage, r.rejection_note,
+            r.submitted_at, r.last_rejected_at, r.start_date, r.end_date, r.days, r.reason,
+            u.name AS employee_name, dep.name AS department_name
+       FROM employee_requests r
+       JOIN users u ON u.id = r.employee_user_id
+       LEFT JOIN departments dep ON dep.id = r.department_id
+      WHERE r.id = ? AND r.company_id = ?
+      FOR UPDATE`, [requestId, user.company.id],
+  )
+  const request = requestRows[0]
+  if (!request) throw httpError(404, 'ไม่พบเอกสารต้นฉบับ')
+  if (Number(request.employee_user_id) !== Number(user.id)) throw httpError(403, 'ยื่นแก้ไขได้เฉพาะรายการของตนเอง')
+  if (request.kind !== 'outing' || request.status !== 'rejected') throw httpError(409, 'รายการนี้ยังไม่อยู่ในสถานะที่ยื่นใหม่ได้')
+  if (Number(request.record_version) !== expectedRequestVersion) throw httpError(409, 'ข้อมูลเอกสารล้าสมัย กรุณาโหลดข้อมูลล่าสุดก่อนดำเนินการ')
+
+  const [submitterRows] = await conn.query(
+    `SELECT u.id, u.name, u.department_id, u.role_id, r.name AS role_name,
+            dep.name AS department_name, dep.name = 'HR Div.' AS isHrDept
+       FROM users u
+       JOIN roles r ON r.id = u.role_id
+       LEFT JOIN departments dep ON dep.id = u.department_id
+      WHERE u.id = ? AND u.company_id = ? AND u.deleted_at IS NULL
+      LIMIT 1`, [user.id, user.company.id],
+  )
+  const submitter = submitterRows[0]
+  if (!submitter) throw httpError(404, 'ไม่พบข้อมูลผู้ยื่น')
+
+  const flow = await resolveEmployeeRequestFlow(conn, user.company.id, {
+    ...submitter,
+    id: Number(submitter.id),
+    role_name: String(submitter.role_name ?? ''),
+    isHrDept: Boolean(Number(submitter.isHrDept)),
+  }, 'outing')
+  const requestStatus = flow.firstStage
+  const saleStatus = requestStatus === 'pending_mgr'
+    ? 'pending_manager'
+    : requestStatus === 'pending_exec' ? 'pending_executive' : 'pending_hr'
+  const currentApproverId = requestStatus === 'pending_mgr'
+    ? flow.managerUserId
+    : requestStatus === 'pending_exec' ? flow.executiveUserId : null
+
+  const [detailRows] = await conn.query(
+    `SELECT outing_date, out_time, back_time, place, company_name, address, project_name,
+            customer_name, customer_position, phone, work_details, remark
+       FROM employee_request_outing_details
+      WHERE request_id = ?`, [requestId],
+  )
+  const [signatureRows] = await conn.query(
+    `SELECT stage, action, signer_name, note,
+            DATE_FORMAT(signed_at,'%Y-%m-%dT%H:%i:%s') AS signed_at
+       FROM employee_request_signatures
+      WHERE request_id = ? ORDER BY signed_at, id`, [requestId],
+  )
+  const requestSnapshot = JSON.stringify({
+    startDate: request.start_date,
+    endDate: request.end_date,
+    days: request.days === null ? null : Number(request.days),
+    reason: request.reason,
+    detail: detailRows[0] ?? null,
+  })
+  const decisionsSnapshot = JSON.stringify(signatureRows.map((row: any) => ({
+    stage: row.stage,
+    action: row.action,
+    signerName: row.signer_name,
+    note: row.note,
+    signedAt: row.signed_at,
+  })))
+  const roundNo = Number(request.revision_no ?? 0) + 1
+  await conn.execute(
+    `INSERT INTO employee_request_rounds
+      (request_id, round_no, close_action, requested_stage, request_info_note,
+       rejected_stage, rejection_note, submitted_at, rejected_at, resubmitted_at,
+       request_snapshot, decisions_snapshot)
+     VALUES (?, ?, 'rejected', NULL, NULL, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), CURRENT_TIMESTAMP, ?, ?)`,
+    [requestId, roundNo, request.rejected_stage ?? null, request.rejection_note ?? null,
+      request.submitted_at ?? null, request.last_rejected_at ?? null, requestSnapshot, decisionsSnapshot],
+  )
+  await conn.execute('DELETE FROM employee_request_signatures WHERE request_id = ?', [requestId])
+  const [updatedRequest] = await conn.execute(
+    `UPDATE employee_requests
+        SET status = ?, manager_user_id = ?, executive_user_id = ?, policy_id = ?, flow_json = ?,
+            start_date = ?, end_date = ?, reason = ?, rejected_stage = NULL, rejection_note = NULL,
+            info_request_stage = NULL, info_request_note = NULL, info_requested_by = NULL,
+            info_requested_at = NULL, revision_no = revision_no + 1, resubmitted_at = CURRENT_TIMESTAMP,
+            submitted_at = CURRENT_TIMESTAMP, decided_at = NULL, record_version = record_version + 1
+      WHERE id = ? AND company_id = ? AND employee_user_id = ? AND status = 'rejected' AND record_version = ?`,
+    [requestStatus, flow.managerUserId, flow.executiveUserId, request.policy_id ?? null, flow.flowJson,
+      date, date, details || project || customerCompany || null, requestId, user.company.id, user.id, expectedRequestVersion],
+  )
+  if (!updatedRequest.affectedRows) throw httpError(409, 'ข้อมูลเอกสารล้าสมัย กรุณาโหลดข้อมูลล่าสุดก่อนดำเนินการ')
+  await conn.execute(
+    `UPDATE employee_request_outing_details
+        SET outing_date = ?, out_time = ?, back_time = ?, place = ?, company_name = ?, address = ?,
+            project_name = ?, customer_name = ?, customer_position = ?, phone = ?, work_details = ?, remark = ?
+      WHERE request_id = ?`,
+    [date, start, end || null, address || customerCompany || '-', customerCompany || null,
+      address || null, project || null, customerName || null, position || null, phone || null,
+      details || null, notes || null, requestId],
+  )
+  const signatureFileId = signature
+    ? await storeSignatureImage(conn, signature, {
+        department: submitter.department_name,
+        userName: submitter.name,
+        userId: user.id,
+      })
+    : null
+  await conn.execute(
+    `INSERT INTO employee_request_signatures
+      (request_id, stage, action, signer_user_id, signer_name, signature_file_id, note)
+     VALUES (?, 'submitter', 'submitted', ?, ?, ?, NULL)`,
+    [requestId, user.id, submitter.name, signatureFileId],
+  )
+  if (rememberSignature && signatureFileId !== null) {
+    await rememberUserSignature(conn, Number(user.id), signatureFileId)
+  }
+
+  if (requestStatus === 'pending_mgr') {
+    const [managerRows] = await conn.query(
+      `SELECT u.id FROM users u
+         JOIN roles r ON r.id = u.role_id AND LOWER(TRIM(r.name)) = 'manager'
+        WHERE u.company_id = ? AND u.department_id = ?
+          AND u.is_active = 1 AND u.deleted_at IS NULL AND u.id <> ?`,
+      [user.company.id, submitter.department_id ?? null, user.id],
+    )
+    const managerIds = new Set<number>((managerRows as any[]).map((row) => Number(row.id)).filter((id) => Number.isSafeInteger(id) && id > 0))
+    if (flow.managerUserId !== null && Number.isSafeInteger(flow.managerUserId) && flow.managerUserId > 0) managerIds.add(flow.managerUserId)
+    if (managerIds.size) await conn.query(
+      `INSERT INTO employee_request_notifications (recipient_user_id, request_id, event) VALUES ?`,
+      [[...managerIds].map((recipientId) => [recipientId, requestId, 'submitted'])],
+    )
+  } else if (requestStatus === 'pending_exec') {
+    const [execRows] = await conn.query(
+      `SELECT u.id FROM users u
+         JOIN roles r ON r.id = u.role_id AND LOWER(TRIM(r.name)) = 'executive'
+        WHERE u.company_id = ? AND u.is_active = 1 AND u.deleted_at IS NULL`, [user.company.id],
+    )
+    const configuredExecutiveId = Number(flow.executiveUserId)
+    const execIds = Number.isSafeInteger(configuredExecutiveId) && configuredExecutiveId > 0
+      ? [configuredExecutiveId]
+      : (execRows as any[]).map((row) => Number(row.id)).filter((id) => Number.isSafeInteger(id) && id > 0)
+    if (execIds.length) await conn.query(
+      `INSERT INTO employee_request_notifications (recipient_user_id, request_id, event) VALUES ?`,
+      [execIds.map((recipientId) => [recipientId, requestId, 'submitted'])],
+    )
+  } else {
+    const [hrRows] = await conn.query(
+      `SELECT u.id FROM users u
+         JOIN roles r ON r.id = u.role_id
+         JOIN departments d ON d.id = u.department_id AND d.name = 'HR Div.'
+        WHERE u.company_id = ? AND u.is_active = 1 AND u.deleted_at IS NULL`, [user.company.id],
+    )
+    const hrIds = (hrRows as any[]).map((row) => Number(row.id)).filter((id) => Number.isSafeInteger(id) && id > 0)
+    if (hrIds.length) await conn.query(
+      `INSERT INTO employee_request_notifications (recipient_user_id, request_id, event) VALUES ?`,
+      [hrIds.map((recipientId) => [recipientId, requestId, 'submitted'])],
+    )
+  }
+
+  return { requestId, requestNo: request.request_no, saleStatus, currentApproverId, firstStage: requestStatus, recordVersion: expectedRequestVersion + 1 }
+}
+
 saleActivityRouter.use((req, _res, next) => {
   const user = req.user!
   if (user.role.name.toLowerCase() !== 'admin' && !['Sales Div.', 'Deputy Managing Director'].includes(user.department ?? '')) return next(httpError(403, 'ไม่มีสิทธิ์เข้าถึงบันทึกการทำงาน'))
@@ -225,12 +406,17 @@ saleActivityRouter.get('/', asyncHandler(async (req, res) => {
     const roleName = req.user!.role.name.trim().toLowerCase()
     const department = req.user!.department ?? ''
     if (roleName === 'admin') {
+      // คิวอนุมัติของ SALE ใช้เฉพาะรายการของ Sales Div.
+      // รายการของแผนกอื่น (เช่น Admin/IT) ให้ไปอยู่ใน flow จัดการเอกสาร
+      conditions.push("d.name = 'Sales Div.'")
       conditions.push("a.status IN ('pending_manager', 'pending_executive')")
     } else if (roleName === 'manager' && department === 'Sales Div.') {
+      conditions.push("d.name = 'Sales Div.'")
       conditions.push("a.status = 'pending_manager'")
     } else if (department === 'Deputy Managing Director') {
       // งานนอกสถานที่ที่สร้างจากจัดการเอกสารและงานที่สร้างจาก SALE
       // ใช้ขั้นผู้บริหารเดียวกัน จึงต้องแสดงทั้งสอง source_type
+      conditions.push("d.name = 'Sales Div.'")
       conditions.push("a.activity_type = 'outside'")
       conditions.push("a.status = 'pending_executive'")
     } else {
@@ -242,13 +428,148 @@ saleActivityRouter.get('/', asyncHandler(async (req, res) => {
   }
   const [rows] = await db.query<RowDataPacket[]>(
     `SELECT a.*, DATE_FORMAT(a.activity_date, '%Y-%m-%d') AS activity_date,
-            u.name AS employee_name, d.name AS employee_department
+            u.name AS employee_name, d.name AS employee_department,
+            er.revision_no AS source_revision_no,
+            er.rejection_note AS source_rejection_note,
+            er.rejected_stage AS source_rejected_stage,
+            er.request_no AS source_request_no
      FROM sale_activity a
      JOIN users u ON u.id = a.user_id
      LEFT JOIN departments d ON d.id = u.department_id
+     LEFT JOIN employee_requests er
+       ON er.id = a.source_id AND a.source_type = 'document'
      WHERE ${conditions.join(' AND ')} ORDER BY a.activity_date DESC, a.start_time DESC, a.id DESC`,
     queryParams,
   )
+  const activityIds = rows
+    .map((row) => Number(row.id))
+    .filter((id) => Number.isSafeInteger(id) && id > 0)
+  const documentActivityIds = new Set(
+    rows
+      .filter((row) => row.source_type === 'document' && Number(row.source_id) > 0)
+      .map((row) => Number(row.id)),
+  )
+  const reviewHistoryByActivity = new Map<number, Array<Record<string, unknown>>>()
+  const addReviewEvent = (activityId: number, event: Record<string, unknown>) => {
+    const current = reviewHistoryByActivity.get(activityId) ?? []
+    current.push(event)
+    reviewHistoryByActivity.set(activityId, current)
+  }
+  if (activityIds.length) {
+    const placeholders = activityIds.map(() => '?').join(',')
+    const [logRows] = await db.query<RowDataPacket[]>(
+      `SELECT l.id, l.activity_id, l.stage, l.action, l.note,
+              DATE_FORMAT(l.created_at, '%Y-%m-%dT%H:%i:%s') AS created_at,
+              u.name AS actor_name
+         FROM sale_activity_approval_logs l
+         LEFT JOIN users u ON u.id = l.approver_id
+        WHERE l.activity_id IN (${placeholders})
+        ORDER BY l.created_at ASC, l.id ASC`,
+      activityIds,
+    )
+    for (const event of logRows) {
+      // รายการนอกสถานที่ที่สร้างจาก “จัดการเอกสาร” ใช้ employee_request_rounds
+      // เป็นประวัติการพิจารณาหลักอยู่แล้ว หากนำ log ของ SALE มารวมอีกชุดจะทำให้
+      // การส่งคำขอ/ไม่อนุมัติแสดงซ้ำในหน้ารายละเอียด
+      if (documentActivityIds.has(Number(event.activity_id))) continue
+      addReviewEvent(Number(event.activity_id), {
+        id: Number(event.id),
+        stage: event.stage ?? null,
+        action: event.action ?? null,
+        note: event.note ?? null,
+        created_at: event.created_at ?? null,
+        actor_name: event.actor_name ?? null,
+      })
+    }
+
+    // งานนอกสถานที่จากจัดการเอกสารใช้รอบของ employee_requests เป็นประวัติหลัก
+    // ตารางนี้อาจยังไม่มีในฐานข้อมูลรุ่นเก่า จึงไม่ให้ประวัติเสริมทำให้รายการ SALE ล่ม
+    const documentRequestIds = [...new Set(rows
+      .filter((row) => row.source_type === 'document' && Number(row.source_id) > 0)
+      .map((row) => Number(row.source_id)))]
+    if (documentRequestIds.length) {
+      try {
+        const requestPlaceholders = documentRequestIds.map(() => '?').join(',')
+        const [roundRows] = await db.query<RowDataPacket[]>(
+          `SELECT request_id, round_no, close_action, requested_stage, request_info_note,
+                  rejected_stage, rejection_note,
+                  DATE_FORMAT(submitted_at, '%Y-%m-%dT%H:%i:%s') AS submitted_at,
+                  DATE_FORMAT(rejected_at, '%Y-%m-%dT%H:%i:%s') AS rejected_at,
+                  DATE_FORMAT(resubmitted_at, '%Y-%m-%dT%H:%i:%s') AS resubmitted_at,
+                  decisions_snapshot
+             FROM employee_request_rounds
+            WHERE request_id IN (${requestPlaceholders})
+            ORDER BY round_no ASC, id ASC`,
+          documentRequestIds,
+        )
+        const activitiesByRequest = new Map<number, number[]>()
+        for (const row of rows) {
+          if (row.source_type !== 'document' || Number(row.source_id) <= 0) continue
+          const requestId = Number(row.source_id)
+          const activityId = Number(row.id)
+          const activityList = activitiesByRequest.get(requestId) ?? []
+          activityList.push(activityId)
+          activitiesByRequest.set(requestId, activityList)
+        }
+        for (const round of roundRows) {
+          const activityList = activitiesByRequest.get(Number(round.request_id)) ?? []
+          for (const activityId of activityList) {
+            let decisions: any[] = []
+            if (round.decisions_snapshot) {
+              try {
+                const parsed = typeof round.decisions_snapshot === 'string'
+                  ? JSON.parse(round.decisions_snapshot)
+                  : round.decisions_snapshot
+                if (Array.isArray(parsed)) decisions = parsed
+              } catch {
+                decisions = []
+              }
+            }
+
+            // ใช้ snapshot ที่บันทึกจาก employee_request_signatures โดยตรง
+            // เพื่อให้ชื่อผู้พิจารณา การกระทำ และเหตุผลอยู่ในเหตุการณ์เดียวกัน
+            for (const decision of decisions) {
+              addReviewEvent(activityId, {
+                round_no: Number(round.round_no),
+                stage: decision.stage ?? null,
+                action: decision.action ?? null,
+                created_at: decision.signedAt ?? decision.signed_at ?? null,
+                actor_name: decision.signerName ?? decision.signer_name ?? null,
+                note: decision.note ?? null,
+              })
+            }
+
+            // รองรับรอบเก่าที่ไม่มี decisions_snapshot (เช่นข้อมูลก่อนเพิ่มฟิลด์นี้)
+            if (!decisions.length && round.rejected_at) addReviewEvent(activityId, {
+              round_no: Number(round.round_no),
+              action: round.close_action === 'requested_info' ? 'requested_info' : 'rejected',
+              stage: round.requested_stage ?? round.rejected_stage ?? null,
+              created_at: round.rejected_at,
+              actor_name: null,
+              note: round.close_action === 'requested_info' ? (round.request_info_note ?? null) : (round.rejection_note ?? null),
+            })
+          }
+        }
+      } catch {
+        // ประวัติรอบเป็นข้อมูลเสริม ไม่ควรทำให้ endpoint รายการใช้งานไม่ได้
+      }
+    }
+  }
+  const enrichedRows = rows.map((row) => {
+    const recordVersion = Number(row.record_version ?? 1)
+    const sourceRevision = row.source_type === 'document' ? Number(row.source_revision_no ?? 0) : 0
+    const revisionNo = row.source_type === 'document'
+      ? (Number.isFinite(sourceRevision) ? sourceRevision : 0)
+      : Math.max(0, recordVersion - 1)
+    const history = reviewHistoryByActivity.get(Number(row.id)) ?? []
+    history.sort((left, right) => String(left.created_at ?? '').localeCompare(String(right.created_at ?? '')))
+    return {
+      ...row,
+      revision_no: revisionNo,
+      source_rejection_note: row.source_rejection_note ?? null,
+      review_history: history,
+    }
+  })
   const [employees] = await db.query<RowDataPacket[]>(
     `SELECT u.id, u.name FROM users u
      LEFT JOIN departments d ON d.id = u.department_id
@@ -259,7 +580,7 @@ saleActivityRouter.get('/', asyncHandler(async (req, res) => {
      ) ORDER BY u.name, u.id`,
     [req.user!.company.id, req.user!.company.id],
   )
-  res.json({ data: rows, employees })
+  res.json({ data: enrichedRows, employees })
 }))
 
 saleActivityRouter.post('/', asyncHandler(async (req, res) => {
@@ -482,6 +803,30 @@ async function decideSaleActivity(req: any, res: any, action: 'approve' | 'rejec
   const row = rows[0]
   if (!row) throw httpError(404, 'ไม่พบรายการ')
   if (Number(row.record_version) !== expectedVersion) throw httpError(409, 'ข้อมูลรายการล้าสมัย กรุณาโหลดข้อมูลล่าสุดก่อนดำเนินการ')
+
+  // รายการนอกสถานที่ที่มาจากจัดการเอกสารใช้ employee_requests เป็น workflow
+  // หลักเสมอ ไม่ให้ SALE คำนวณสถานะ/ผู้อนุมัติซ้ำอีกชุดหนึ่ง
+  if (String(row.source_type) === 'document' && Number(row.source_id) > 0) {
+    const result = await decideLinkedEmployeeRequest(req, Number(row.source_id), action)
+    const [linkedRows] = await db.query<RowDataPacket[]>(
+      `SELECT status, record_version
+         FROM sale_activity
+        WHERE id = ? AND company_id = ?
+        LIMIT 1`,
+      [id, user.company.id],
+    )
+    const linked = linkedRows[0]
+    if (!linked) throw httpError(404, 'ไม่พบรายการ')
+    res.json({
+      status: String(linked.status),
+      recordVersion: Number(linked.record_version),
+      requestStatus: result.status,
+      requestId: Number(row.source_id),
+      message: action === 'approve' ? 'อนุมัติรายการแล้ว' : 'ไม่อนุมัติรายการแล้ว',
+    })
+    return
+  }
+
   if (!['pending_manager', 'pending_executive'].includes(String(row.status))) throw httpError(409, 'รายการนี้ไม่อยู่ในสถานะรออนุมัติ')
   if (row.activity_type === 'internal' && String(row.status) !== 'pending_manager') throw httpError(409, 'รายการภายในบริษัทไม่อยู่ในสถานะรออนุมัติ')
   const canApproveOwnInternal = row.activity_type === 'internal'
@@ -499,143 +844,10 @@ async function decideSaleActivity(req: any, res: any, action: 'approve' | 'rejec
   if (action === 'reject' && !note) {
     throw httpError(400, 'กรุณาระบุเหตุผลที่ไม่อนุมัติ')
   }
+  const signature = action === 'approve' ? checkSignature(req.body?.signature, false) : null
+  const rememberSignature = action === 'approve'
+    && (req.body?.rememberSignature === true || req.body?.rememberSignature === 'true')
 
-  // รายการนอกสถานที่ที่สร้างจากจัดการเอกสารเป็นรายการเดียวกัน ไม่สร้าง
-  // workflow ชุดที่สองใน SALE: การตัดสินใจจากเมนู SALE จะอัปเดตเอกสารต้นทาง
-  // ให้ไปขั้นถัดไป/ไม่อนุมัติพร้อมกัน
-  if (String(row.source_type) === 'document' && Number(row.source_id) > 0) {
-    if (!['pending_manager', 'pending_executive'].includes(String(row.status))) throw httpError(409, 'รายการนี้ไม่อยู่ในสถานะรอพิจารณาแล้ว')
-    const conn = await db.getConnection()
-    try {
-      await conn.beginTransaction()
-      const [requestRows] = await conn.query<RowDataPacket[]>(
-        `SELECT r.id, r.employee_user_id, r.manager_user_id, r.executive_user_id, r.status, r.flow_json, u.name AS employee_name
-           FROM employee_requests r
-           JOIN users u ON u.id = r.employee_user_id
-          WHERE r.id = ? AND r.company_id = ? FOR UPDATE`,
-        [row.source_id, user.company.id],
-      )
-      const requestRow = requestRows[0]
-      if (!requestRow || !['pending_mgr', 'pending_exec'].includes(String(requestRow.status))) throw httpError(409, 'คำขอเอกสารถูกพิจารณาไปแล้ว')
-      if (Number(requestRow.employee_user_id) === Number(user.id)) throw httpError(403, 'ผู้ยื่นไม่สามารถอนุมัติรายการของตนเอง')
-      const stage = String(requestRow.status) === 'pending_mgr' ? 'manager' : 'executive'
-      // รายการที่ผูกกับ employee_requests ต้องเคารพผู้อนุมัติรายตัวจาก flow snapshot
-      // ถ้าไม่ได้กำหนดรายตัวจึงใช้สิทธิ์ตามบทบาท/แผนกเหมือนเดิม
-      const assignedManagerId = Number(requestRow.manager_user_id ?? 0)
-      const assignedExecutiveId = Number(requestRow.executive_user_id ?? 0)
-      const canReviewAssignedManager = canReviewManager && (!assignedManagerId || assignedManagerId === Number(user.id))
-      const canReviewAssignedExecutive = canReviewExecutive && (!assignedExecutiveId || assignedExecutiveId === Number(user.id))
-      if (stage === 'manager' && !canReviewAssignedManager) throw httpError(403, 'ไม่มีสิทธิ์พิจารณารายการนี้')
-      if (stage === 'executive' && !canReviewAssignedExecutive) throw httpError(403, 'ไม่มีสิทธิ์พิจารณารายการนี้')
-      // ล็อกเอกสารต้นทางก่อนรายการ SALE ให้ตรงกับลำดับล็อกของฝั่งจัดการเอกสาร
-      // ลดโอกาสเกิด deadlock เมื่อผู้จัดการกดพิจารณาพร้อมกับผู้ยื่นแก้เอกสาร
-      const [saleRows] = await conn.query<RowDataPacket[]>(
-        `SELECT id, record_version, status FROM sale_activity
-          WHERE id = ? AND company_id = ? AND source_type = 'document' FOR UPDATE`,
-        [id, user.company.id],
-      )
-      const saleRow = saleRows[0]
-      const expectedSaleStatus = String(requestRow.status) === 'pending_mgr' ? 'pending_manager' : 'pending_executive'
-      if (!saleRow || Number(saleRow.record_version) !== expectedVersion || String(saleRow.status) !== expectedSaleStatus) {
-        throw httpError(409, 'ข้อมูลรายการล้าสมัย กรุณาโหลดข้อมูลล่าสุดก่อนดำเนินการ')
-      }
-      const flow = typeof requestRow.flow_json === 'string' ? (() => { try { return JSON.parse(requestRow.flow_json) } catch { return null } })() : requestRow.flow_json
-      const requiresHr = !flow || flow.hr === true || (Array.isArray(flow.stages) && flow.stages.includes('pending_hr'))
-      // ขั้น HR ไม่ได้ถูกพิจารณาจากเมนู SALE; ถ้า flow ต้องผ่าน HR
-      // จึงยังไม่ถือว่าขั้น manager/executive เป็นขั้นจบรายการ
-      const isRecordStage = !requiresHr && flow?.recordAfterStage === stage
-      const nextRequestStatus = action === 'reject' ? 'rejected'
-        : isRecordStage ? 'approved'
-          : requestRow.status === 'pending_mgr' && flow?.executive === true ? 'pending_exec'
-            : requestRow.status !== 'pending_hr' && requiresHr ? 'pending_hr'
-              : 'approved'
-      const [updatedRequest] = await conn.execute<any>(
-        `UPDATE employee_requests
-            SET status = ?, rejected_stage = IF(? = 'rejected', ?, NULL),
-                rejection_note = IF(? = 'rejected', ?, NULL),
-                last_rejected_at = IF(? = 'rejected', CURRENT_TIMESTAMP, last_rejected_at),
-                decided_at = IF(? IN ('approved','rejected'), CURRENT_TIMESTAMP, NULL),
-                record_version = record_version + 1
-          WHERE id = ? AND company_id = ? AND status = ?`,
-        [nextRequestStatus, nextRequestStatus, stage, nextRequestStatus, action === 'reject' ? note : null,
-          nextRequestStatus, nextRequestStatus, row.source_id, user.company.id, requestRow.status],
-      )
-      if (!updatedRequest.affectedRows) throw httpError(409, 'คำขอเอกสารถูกแก้ไขแล้ว กรุณาโหลดข้อมูลล่าสุดก่อนดำเนินการ')
-      const [names] = await conn.query<RowDataPacket[]>('SELECT name FROM users WHERE id = ? LIMIT 1', [user.id])
-      await conn.execute(
-        `INSERT INTO employee_request_signatures (request_id, stage, action, signer_user_id, signer_name, note)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-        [row.source_id, stage, action === 'approve' ? 'approved' : 'rejected', user.id, names[0]?.name ?? '', action === 'reject' ? note : null],
-      )
-      const nextSaleStatus = action === 'reject' ? 'rejected'
-        : nextRequestStatus === 'pending_exec' ? 'pending_executive'
-          : nextRequestStatus === 'pending_hr' ? 'pending_hr' : 'approved'
-      const nextApproverId = nextRequestStatus === 'pending_exec' ? (requestRow.executive_user_id ?? null) : null
-      const [updatedSale] = await conn.execute<any>(
-        `UPDATE sale_activity
-            SET status = ?, current_approver_id = ?, record_version = record_version + 1,
-                approved_by = IF(? = 'approved', ?, approved_by),
-                approved_at = IF(? = 'approved', CURRENT_TIMESTAMP, approved_at),
-                rejected_by = IF(? = 'rejected', ?, rejected_by),
-                rejection_reason = IF(? = 'rejected', ?, rejection_reason),
-                rejected_at = IF(? = 'rejected', CURRENT_TIMESTAMP, rejected_at)
-          WHERE id = ? AND company_id = ? AND source_type = 'document' AND status = ? AND record_version = ?`,
-        [nextSaleStatus, nextApproverId, nextSaleStatus, user.id, nextSaleStatus, nextSaleStatus, user.id, nextSaleStatus, note, nextSaleStatus, id, user.company.id, expectedSaleStatus, expectedVersion],
-      )
-      if (!updatedSale.affectedRows) throw httpError(409, 'ข้อมูลรายการล้าสมัย กรุณาโหลดข้อมูลล่าสุดก่อนดำเนินการ')
-      await conn.execute(
-        `INSERT INTO sale_activity_approval_logs (activity_id, approver_id, stage, action, note)
-         VALUES (?, ?, ?, ?, ?)`,
-        [id, user.id, stage, action === 'approve' ? 'approved' : 'rejected', note || null],
-      )
-      // ให้การอนุมัติจากเมนู SALE เดินต่อในกล่องงานเอกสารเหมือนการอนุมัติ
-      // จากเมนูจัดการเอกสาร: แจ้งผู้ยื่นเมื่อจบ/ถูกปฏิเสธ และแจ้ง HR เมื่อส่งต่อ
-      const requestEvent = action === 'reject'
-        ? 'rejected'
-        : nextRequestStatus === 'pending_exec' ? 'forwarded_to_exec'
-          : nextRequestStatus === 'pending_hr' ? 'forwarded_to_hr' : 'approved'
-      if (requestEvent === 'forwarded_to_exec') {
-        const [execRows] = await conn.query(
-          `SELECT u.id FROM users u
-             JOIN roles r ON r.id = u.role_id AND LOWER(TRIM(r.name)) = 'executive'
-            WHERE u.company_id = ? AND u.is_active = 1 AND u.deleted_at IS NULL`, [user.company.id],
-        )
-        const configuredExecutiveId = Number(requestRow.executive_user_id)
-        const execIds = Number.isSafeInteger(configuredExecutiveId) && configuredExecutiveId > 0
-          ? [configuredExecutiveId]
-          : (execRows as any[]).map((exec) => Number(exec.id)).filter((execId) => Number.isSafeInteger(execId) && execId > 0)
-        if (execIds.length) await conn.query(
-          `INSERT INTO employee_request_notifications (recipient_user_id, request_id, event) VALUES ?`,
-          [execIds.map((execId) => [execId, Number(row.source_id), 'submitted'])],
-        )
-      } else if (requestEvent === 'forwarded_to_hr') {
-        const [hrRows] = await conn.query(
-          `SELECT u.id FROM users u
-             JOIN departments d ON d.id = u.department_id AND d.name = 'HR Div.'
-            WHERE u.company_id = ? AND u.is_active = 1 AND u.deleted_at IS NULL
-              AND u.id <> ?`, [user.company.id, requestRow.employee_user_id],
-        )
-        const hrIds = (hrRows as any[]).map((hr) => Number(hr.id)).filter((hrId) => Number.isSafeInteger(hrId) && hrId > 0)
-        if (hrIds.length) await conn.query(
-          `INSERT INTO employee_request_notifications (recipient_user_id, request_id, event) VALUES ?`,
-          [hrIds.map((hrId) => [hrId, Number(row.source_id), 'submitted'])],
-        )
-      } else {
-        await conn.query(
-          `INSERT INTO employee_request_notifications (recipient_user_id, request_id, event) VALUES (?, ?, ?)`,
-          [requestRow.employee_user_id, Number(row.source_id), requestEvent],
-        )
-      }
-      await conn.commit()
-      res.json({ status: nextSaleStatus, recordVersion: expectedVersion + 1, message: action === 'approve' ? 'อนุมัติรายการแล้ว' : 'ไม่อนุมัติรายการแล้ว' })
-      return
-    } catch (error) {
-      await conn.rollback()
-      throw error
-    } finally {
-      conn.release()
-    }
-  }
   const nextStatus = action === 'reject'
     ? 'rejected'
     : row.activity_type === 'internal' || String(row.status) === 'pending_executive' ? 'approved' : 'pending_hr'
@@ -645,6 +857,16 @@ async function decideSaleActivity(req: any, res: any, action: 'approve' | 'rejec
   const conn = await db.getConnection()
   try {
     await conn.beginTransaction()
+    const signatureFileId = signature
+      ? await storeSignatureImage(conn, signature, {
+          department: user.department,
+          userName: user.name,
+          userId: user.id,
+        })
+      : null
+    if (rememberSignature && signatureFileId !== null) {
+      await rememberUserSignature(conn, Number(user.id), signatureFileId)
+    }
     const [targetRows] = await conn.query<RowDataPacket[]>(`SELECT id, record_version FROM sale_activity WHERE company_id = ? AND ${targetCondition} AND status = ? AND source_type = 'sale' FOR UPDATE`, [user.company.id, targetValue, row.status])
     if (!targetRows.length || targetRows.some((target) => Number(target.record_version) !== expectedVersion)) throw httpError(409, 'ข้อมูลรายการล้าสมัย กรุณาโหลดข้อมูลล่าสุดก่อนดำเนินการ')
     const updateParts = ['status = ?', 'current_approver_id = NULL']
@@ -667,8 +889,10 @@ async function decideSaleActivity(req: any, res: any, action: 'approve' | 'rejec
     const logAction = action === 'approve' ? 'approved' : 'rejected'
     for (const target of targetRows) {
       await conn.execute(
-        `INSERT INTO sale_activity_approval_logs (activity_id, approver_id, stage, action, note) VALUES (?, ?, ?, ?, ?)`,
-        [target.id, user.id, stage, logAction, note || null],
+        `INSERT INTO sale_activity_approval_logs
+          (activity_id, approver_id, stage, action, signature_file_id, note)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [target.id, user.id, stage, logAction, signatureFileId, note || null],
       )
     }
     await conn.commit()
@@ -688,6 +912,111 @@ async function decideSaleActivity(req: any, res: any, action: 'approve' | 'rejec
 saleActivityRouter.post('/:id/approve', asyncHandler(async (req, res) => decideSaleActivity(req, res, 'approve')))
 saleActivityRouter.post('/:id/reject', asyncHandler(async (req, res) => decideSaleActivity(req, res, 'reject')))
 
+// ยื่นใหม่สำหรับรายการนอกสถานที่ที่ผูกกับ employee_requests เดิม
+// แก้ข้อมูลในคำขอ/รายการเดิม แล้วเริ่มรอบอนุมัติใหม่ โดยไม่สร้างเลขหรือแถวใหม่
+saleActivityRouter.post('/:id/resubmit', asyncHandler(async (req, res) => {
+  const id = Number(req.params.id)
+  if (!Number.isInteger(id)) throw httpError(400, 'รายการไม่ถูกต้อง')
+  const user = req.user!
+  if (user.role.name.toLowerCase() !== 'admin' && user.department !== 'Sales Div.') throw httpError(403, 'ไม่มีสิทธิ์แก้ไขรายการ')
+  const expectedVersion = recordVersionOf(req)
+  const body = req.body ?? {}
+  const fields = ['activity_date', 'start_time', 'end_time', 'customer_company', 'address', 'project', 'customer_name', 'position', 'phone', 'details', 'notes'] as const
+  const limits = [10, 5, 5, 255, 4000, 255, 255, 255, 10, 10000, 4000]
+  const values = fields.map((field) => String(body[field] ?? '').trim())
+  const [date = '', start = '', end = ''] = values
+  if (body.activity_type !== 'outside') throw httpError(400, 'รายการนี้ไม่ใช่งานนอกสถานที่')
+  const required = [values[3], values[4], values[5], values[6], values[8], values[9]]
+  if (values.some((value, index) => value.length > limits[index]!)
+    || !dateValid(date)
+    || !/^([01]\d|2[0-3]):(00|30)$/.test(start)
+    || !/^([01]\d|2[0-3]):(00|30)$/.test(end)
+    || start >= end
+    || required.some((value) => !value)
+    || !/^\d{1,10}$/.test(values[8] ?? '')) {
+    throw httpError(400, 'รูปแบบข้อมูลหรือเบอร์โทรไม่ถูกต้อง')
+  }
+  await assertActivityDateWithinPolicy(user.company.id, date)
+  const signature = checkSignature(body.signature, false)
+  const rememberSignature = body.rememberSignature === true || body.rememberSignature === 'true'
+  const conn = await db.getConnection()
+  try {
+    await conn.beginTransaction()
+    const [candidateRows] = await conn.query<RowDataPacket[]>(
+      `SELECT id, user_id, status, source_type, source_id, record_version
+         FROM sale_activity
+        WHERE id = ? AND company_id = ? AND user_id = ?
+        LIMIT 1`, [id, user.company.id, user.id],
+    )
+    const candidate = candidateRows[0]
+    if (!candidate) throw httpError(404, 'ไม่พบรายการ หรือรายการนี้ไม่ใช่ของคุณ')
+    if (String(candidate.source_type) !== 'document' || !Number(candidate.source_id)) throw httpError(409, 'รายการนี้ไม่มีเอกสารต้นทางสำหรับยื่นใหม่')
+
+    const [requestRows] = await conn.query<RowDataPacket[]>(
+      `SELECT id, request_no, record_version
+         FROM employee_requests
+        WHERE id = ? AND company_id = ? AND employee_user_id = ? AND status = 'rejected'
+        FOR UPDATE`, [Number(candidate.source_id), user.company.id, user.id],
+    )
+    const request = requestRows[0]
+    if (!request) throw httpError(404, 'ไม่พบเอกสารต้นฉบับ หรือเอกสารนี้ไม่ใช่ของคุณ')
+
+    // ใช้ลำดับล็อกเดียวกับเส้นทางอนุมัติของเอกสาร: employee_requests แล้วจึง sale_activity
+    const [oldRows] = await conn.query<RowDataPacket[]>(
+      `SELECT id, user_id, status, source_type, source_id, record_version
+         FROM sale_activity
+        WHERE id = ? AND company_id = ? AND user_id = ? AND source_type = 'document'
+        FOR UPDATE`, [id, user.company.id, user.id],
+    )
+    const old = oldRows[0]
+    if (!old || Number(old.source_id) !== Number(candidate.source_id)) throw httpError(409, 'ข้อมูลรายการล้าสมัย กรุณาโหลดข้อมูลล่าสุดก่อนดำเนินการ')
+    if (Number(old.record_version) !== expectedVersion) throw httpError(409, 'ข้อมูลรายการล้าสมัย กรุณาโหลดข้อมูลล่าสุดก่อนดำเนินการ')
+    if (String(old.status) !== 'rejected') throw httpError(409, 'รายการนี้ยังไม่อยู่ในสถานะที่ยื่นใหม่ได้')
+
+    const linked = await resubmitOutsideEmployeeRequest(
+      conn,
+      user,
+      Number(old.source_id),
+      Number(request.record_version),
+      values,
+      signature,
+      rememberSignature,
+    )
+    const [updated] = await conn.execute<ResultSetHeader>(
+      `UPDATE sale_activity
+          SET status = ?, current_approver_id = ?, submitted_by = ?, submitted_at = CURRENT_TIMESTAMP,
+              approved_by = NULL, approved_at = NULL, rejected_by = NULL,
+              rejection_reason = NULL, rejected_at = NULL,
+              record_version = record_version + 1,
+              ${fields.map((field) => `${field} = ?`).join(', ')}
+        WHERE id = ? AND company_id = ? AND user_id = ? AND source_type = 'document'
+          AND source_id = ? AND status = 'rejected' AND record_version = ?`,
+      [linked.saleStatus, linked.currentApproverId, user.id, ...values,
+        id, user.company.id, user.id, Number(old.source_id), expectedVersion],
+    )
+    if (!updated.affectedRows) throw httpError(409, 'ข้อมูลรายการล้าสมัย กรุณาโหลดข้อมูลล่าสุดก่อนดำเนินการ')
+    await conn.execute(
+      `INSERT INTO sale_activity_approval_logs (activity_id, approver_id, stage, action)
+       VALUES (?, ?, ?, 'resubmitted')`,
+      [id, user.id, linked.firstStage === 'pending_exec' ? 'executive' : 'manager'],
+    )
+    await conn.commit()
+    res.json({
+      id,
+      requestId: linked.requestId,
+      requestNo: linked.requestNo,
+      status: linked.saleStatus,
+      recordVersion: expectedVersion + 1,
+      message: 'แก้ไขและยื่นใหม่แล้ว',
+    })
+  } catch (error) {
+    await conn.rollback()
+    throw error
+  } finally {
+    conn.release()
+  }
+}))
+
 saleActivityRouter.put('/:id', asyncHandler(async (req, res) => {
   const id = Number(req.params.id)
   if (!Number.isInteger(id)) throw httpError(400, 'รายการไม่ถูกต้อง')
@@ -695,14 +1024,17 @@ saleActivityRouter.put('/:id', asyncHandler(async (req, res) => {
   if (user.role.name.toLowerCase() !== 'admin' && user.department !== 'Sales Div.') throw httpError(403, 'ไม่มีสิทธิ์แก้ไขรายการ')
   const body = req.body ?? {}
   const expectedVersion = recordVersionOf(req)
-  const [existingRows] = await db.query<RowDataPacket[]>(`SELECT id, user_id, activity_type, status, record_version, batch_id, item_no, source_type, info_requested_stage FROM sale_activity WHERE id = ? AND company_id = ? AND (user_id = ? OR ? = 'admin')`, [id, user.company.id, user.id, user.role.name.toLowerCase()])
+  const [existingRows] = await db.query<RowDataPacket[]>(`SELECT id, user_id, activity_type, status, record_version, batch_id, item_no, source_type, info_requested_stage FROM sale_activity WHERE id = ? AND company_id = ? AND user_id = ?`, [id, user.company.id, user.id])
   const existing = existingRows[0]
   if (!existing) throw httpError(404, 'ไม่พบรายการ')
   if (Number(existing.record_version) !== expectedVersion) throw httpError(409, 'ข้อมูลรายการล้าสมัย กรุณาโหลดข้อมูลล่าสุดก่อนดำเนินการ')
   if (existing.source_type === 'document') throw httpError(409, 'รายการนี้เชื่อมกับเอกสารต้นทาง ให้แก้ไขจากเอกสารต้นทาง')
   if (existing?.status === 'approved' || existing?.status === 'cancelled') throw httpError(400, 'รายการนี้ไม่สามารถแก้ไขได้')
   const activityType = body.activity_type === 'internal' || body.activity_type === 'outside' ? body.activity_type : existing?.activity_type
-  const resubmitStatus = existing.status
+  const resubmitStatus = existing.status === 'rejected' ? 'pending_manager' : existing.status
+  const approvalReset = existing.status === 'rejected'
+    ? ', current_approver_id = NULL, approved_by = NULL, approved_at = NULL, rejected_by = NULL, rejection_reason = NULL, rejected_at = NULL, submitted_at = CURRENT_TIMESTAMP'
+    : ''
   const fields = ['activity_date', 'start_time', 'end_time', 'customer_company', 'address', 'project', 'customer_name', 'position', 'phone', 'details', 'notes'] as const
   const limits = [10, 5, 5, 255, 4000, 255, 255, 255, 10, 10000, 4000]
   const validateValues = (source: Record<string, unknown>) => {
@@ -737,7 +1069,7 @@ saleActivityRouter.put('/:id', asyncHandler(async (req, res) => {
         if (target) {
           const [updated] = await conn.execute<any>(
             `UPDATE sale_activity
-                SET activity_type = ?, item_no = ?, status = ?, submitted_by = ?, record_version = record_version + 1,
+                SET activity_type = ?, item_no = ?, status = ?, submitted_by = ?${approvalReset}, record_version = record_version + 1,
                     ${fields.map((field) => `${field} = ?`).join(', ')}
               WHERE id = ? AND company_id = ? AND record_version = ?`,
             [activityType, index + 1, resubmitStatus, user.id, ...values, target.id, user.company.id, expectedVersion],
@@ -772,7 +1104,7 @@ saleActivityRouter.put('/:id', asyncHandler(async (req, res) => {
   const source = activityType === 'internal' && Array.isArray(body.items) ? { ...(body.items[0] ?? {}), activity_date: body.activity_date } : body
   const values = validateValues(source)
   await assertActivityDateWithinPolicy(user.company.id, values[0] ?? '')
-  const [updated] = await db.execute<any>(`UPDATE sale_activity SET activity_type = ?, status = ?, submitted_by = ?, record_version = record_version + 1, ${fields.map((field) => `${field} = ?`).join(', ')} WHERE id = ? AND company_id = ? AND record_version = ?`, [activityType, resubmitStatus, user.id, ...values, id, user.company.id, expectedVersion])
+  const [updated] = await db.execute<any>(`UPDATE sale_activity SET activity_type = ?, status = ?, submitted_by = ?${approvalReset}, record_version = record_version + 1, ${fields.map((field) => `${field} = ?`).join(', ')} WHERE id = ? AND company_id = ? AND user_id = ? AND record_version = ?`, [activityType, resubmitStatus, user.id, ...values, id, user.company.id, user.id, expectedVersion])
   if (!updated.affectedRows) throw httpError(409, 'ข้อมูลรายการล้าสมัย กรุณาโหลดข้อมูลล่าสุดก่อนดำเนินการ')
   res.json({ message: 'แก้ไขรายการแล้ว', status: resubmitStatus, recordVersion: expectedVersion + 1 })
 }))

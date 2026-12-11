@@ -7,6 +7,7 @@ type Props = {
   documents: MockDocument[]
   layout: 'grid' | 'list'
   canCancel: boolean
+  canResubmit?: (document: MockDocument) => boolean
   kindInfo: Record<DocKind, { title: string; icon: IconType }>
   statusInfo: Partial<Record<DisplayStatus, { label: string }>>
   dateText: (value: string) => string
@@ -30,7 +31,7 @@ function activateOnKey(event: KeyboardEvent<HTMLElement>, action: () => void) {
 }
 
 export default function DocAllDocumentsList({
-  documents, layout, canCancel, kindInfo, statusInfo, dateText, onSelect, onCancel, copy: c,
+  documents, layout, canCancel, canResubmit = () => false, kindInfo, statusInfo, dateText, onSelect, onCancel, copy: c,
 }: Props) {
   if (!documents.length) return <div className="documents-empty">{c.filters.empty}</div>
 
@@ -105,7 +106,7 @@ export default function DocAllDocumentsList({
                 <div className="dms-card-line">{doc.employee} · {doc.department}</div>
                 <div className="dms-card-line">{summary}</div>
                 <div className="documents-card-history">{historyCell(doc)}</div>
-                {doc.status === 'rejected' && doc.kind !== 'leave' && (
+                {canResubmit(doc) && (
                   <button
                     type="button"
                     className="documents-edit-rejected"
@@ -181,7 +182,7 @@ export default function DocAllDocumentsList({
                 </td>
                 <td>
                   <div className="documents-history-cell">{historyCell(doc)}</div>
-                  {doc.status === 'rejected' && doc.kind !== 'leave' && (
+                  {canResubmit(doc) && (
                     <button
                       type="button"
                       className="documents-edit-rejected"

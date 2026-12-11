@@ -32,6 +32,10 @@ employeeRequestsRouter.post('/', medicalCertificateUpload.fields([
 ]), asyncHandler(controller.store))
 employeeRequestsRouter.get('/:id', asyncHandler(controller.show))
 employeeRequestsRouter.put('/:id/edit', asyncHandler(controller.update))
+employeeRequestsRouter.post('/:id/resubmit', medicalCertificateUpload.fields([
+  { name: 'medicalCertificate', maxCount: 1 },
+  { name: 'supportingDocuments', maxCount: 5 },
+]), asyncHandler(controller.resubmit))
 employeeRequestsRouter.post('/:id/approve', asyncHandler(controller.approve))
 employeeRequestsRouter.post('/:id/reject', asyncHandler(controller.reject))
 employeeRequestsRouter.post('/:id/cancel', asyncHandler(controller.cancel))

@@ -24,7 +24,7 @@ import { useAuth } from '../auth/hooks/use-auth'
 import { hasPermission } from '../auth/permissions'
 import { listTaxCertificateNotifications, markTaxCertificateNotificationsRead } from './payslips/services/payslips.service'
 import {
-  ApiError, approveRequest, cancelRequest, createRequest, getMySignature, getPolicy, getRequest,
+  ApiError, approveRequest, cancelRequest, createRequest, getMySignature, getPolicy, getRequest, resubmitRequest,
   listNotifications, listPeople, listPolicyYears, listRequests, mapDetail, mapListRow, markNotificationsRead, rejectRequest, savePolicy, formatIsoDate, toFormChecks, updateLeaveDates, updateRequest, validateRequestDryRun,
   type ApiEditLog,
 } from './services/employee-requests.service'
@@ -257,7 +257,7 @@ type SubmissionDraft = {
   formOpen: true
   selectedKind: DocKind | ''
   formValues: FormValues
-  resubmissionSource: { id: number; no: string; note?: string } | null
+  resubmissionSource: { id: number; no: string; note?: string; recordVersion: number } | null
 }
 function readSubmissionDraft(userId?: number): SubmissionDraft | null {
   if (!userId) return null
@@ -291,6 +291,16 @@ export default function DocumentPage({ translations, view = 'all', language = 't
   const { user } = useAuth()
   const hasDocumentPermission = (permissionName: string) => Boolean(user && hasPermission(user, permissionName))
   const canSubmitDocuments = Boolean(user && (user.isSystemAdmin || hasPermission(user, 'ยื่นเอกสาร')))
+  // การยื่นแก้ไขเอกสารที่ไม่อนุมัติเป็นสิทธิ์ของผู้ยื่นคำขอเดิมเท่านั้น
+  // แม้โหมด "เอกสารที่เกี่ยวข้อง" จะมองเห็นเอกสารของคนอื่น ก็ไม่ควรแสดงปุ่มแก้ไขให้ผู้ดู
+  const canResubmitDocument = (document: MockDocument) => Boolean(
+    USE_DB
+    && canSubmitDocuments
+    && user
+    && document.kind !== 'leave'
+    && document.status === 'rejected'
+    && Number(document.employeeUserId) === Number(user.id),
+  )
   const canManagePolicy = hasDocumentPermission('จัดการนโยบายการลา')
   const canManageFlow = hasDocumentPermission('กำหนดขั้นตอนการยื่นเอกสาร')
   const canManageNotifications = hasDocumentPermission('จัดการการแจ้งเตือน')
@@ -379,7 +389,7 @@ export default function DocumentPage({ translations, view = 'all', language = 't
   const [pendingSubmission, setPendingSubmission] = useState<{ kind: DocKind; values: FormValues } | null>(null)
   const [editingRequestId, setEditingRequestId] = useState<number | null>(null)
   const [editingRecordVersion, setEditingRecordVersion] = useState<number | null>(null)
-  const [resubmissionSource, setResubmissionSource] = useState<{ id: number; no: string; note?: string } | null>(() => restoredSubmissionDraft?.resubmissionSource ?? null)
+  const [resubmissionSource, setResubmissionSource] = useState<{ id: number; no: string; note?: string; recordVersion: number } | null>(() => restoredSubmissionDraft?.resubmissionSource ?? null)
   const [rejectTarget, setRejectTarget] = useState<MockDocument | null>(null)
   const [rejectSubmitting, setRejectSubmitting] = useState(false)
   const [cancelTargetId, setCancelTargetId] = useState<number | null>(null)
@@ -860,7 +870,7 @@ export default function DocumentPage({ translations, view = 'all', language = 't
     setFormValues({ ...detailValues })
     setMedicalCertificateFile(null)
     setSupportingDocumentFiles([])
-    setResubmissionSource({ id: selectedDocument.id, no: selectedDocument.no, note: selectedDocument.note })
+    setResubmissionSource({ id: selectedDocument.id, no: selectedDocument.no, note: selectedDocument.note, recordVersion: detail.recordVersion })
     setDetail(null)
     setSelectedDocumentId(null)
     setFormOpen(true)
@@ -1096,21 +1106,26 @@ export default function DocumentPage({ translations, view = 'all', language = 't
     if (USE_DB) {
       try {
         if (pendingSubmission) {
-          // ยื่นใหม่จากเอกสารที่ไม่อนุมัติ: สร้างคำขอฉบับใหม่และผูกกับใบเดิม
-          // ใบเดิมยังคงเป็นประวัติแบบ rejected ไม่ถูกแก้ทับ
           const resubmittedId = resubmissionSource?.id
-          const result = await createRequest(
-            { kind: pendingSubmission.kind, values: pendingSubmission.values, signature: image, rememberSignature, resubmittedFromId: resubmittedId },
-            medicalCertificateFile ?? undefined,
-            supportingDocumentFiles,
-          )
+          const result = resubmittedId !== undefined
+            ? await resubmitRequest(
+                resubmittedId,
+                { kind: pendingSubmission.kind, values: pendingSubmission.values, signature: image, rememberSignature, recordVersion: resubmissionSource?.recordVersion ?? 1 },
+                medicalCertificateFile ?? undefined,
+                supportingDocumentFiles,
+              )
+            : await createRequest(
+                { kind: pendingSubmission.kind, values: pendingSubmission.values, signature: image, rememberSignature },
+                medicalCertificateFile ?? undefined,
+                supportingDocumentFiles,
+              )
           setPendingSubmission(null); setSelectedKind(''); setFormValues({})
           setResubmissionSource(null)
           setMedicalCertificateFile(null)
           setSupportingDocumentFiles([])
           showToast(resubmittedId !== undefined ? copy.messages.resubmittedToast : copy.messages.submittedToast, 'success')
-          // เปิดใบใหม่ที่เพิ่งสร้าง เพื่อให้เห็นสถานะรอบใหม่ทันที
-          if (resubmittedId !== undefined) setSelectedDocumentId(result.id)
+          // เปิดเอกสารฉบับเดิมที่เพิ่งยื่นใหม่ เพื่อให้เห็นสถานะรอบใหม่ทันที
+          if (resubmittedId !== undefined) setSelectedDocumentId(resubmittedId)
         } else if (signingDocument) {
           const result = await approveRequest(signingDocument.id, { signature: image, rememberSignature, recordVersion: recordVersionFor(signingDocument) })
           setSigningDocumentId(null); setSelectedDocumentId(null)
@@ -1292,7 +1307,7 @@ export default function DocumentPage({ translations, view = 'all', language = 't
       documents={pagedDocs} layout={layout} kindInfo={KIND_INFO} statusInfo={STATUS_INFO} dateText={dateText}
       onSelect={setSelectedDocumentId}
       onCancel={(id) => setCancelTargetId(id)}
-      canCancel={USE_DB ? false : canCancel} copy={copy}
+      canCancel={USE_DB ? false : canCancel} canResubmit={canResubmitDocument} copy={copy}
     />}
     {view === 'all' && totalDocs > 0 && <PaginationFooter
       page={pageSafe} pageSize={pageSize} total={totalDocs}

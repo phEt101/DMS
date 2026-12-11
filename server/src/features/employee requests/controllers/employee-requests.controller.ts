@@ -878,7 +878,9 @@ const firstStage = (user: any, managerUserId: number | null): 'pending_mgr' | 'p
   const role = String(user.role_name ?? '').trim().toLowerCase()
   if (role === 'executive') return 'pending_hr'
   if (user.isHrDept) return 'pending_exec'
-  if (role === 'user') return managerUserId ? 'pending_mgr' : 'pending_hr'
+  // Admin ที่ยื่นในนามแผนกต้องใช้ flow เดียวกับพนักงานของแผนกนั้น
+  // จึงเข้าผู้จัดการเมื่อแผนกมีผู้จัดการ และข้ามไป HR เฉพาะกรณีไม่มีผู้จัดการจริง
+  if (role === 'user' || role === 'admin') return managerUserId ? 'pending_mgr' : 'pending_hr'
   return 'pending_exec'
 }
 
@@ -1275,9 +1277,13 @@ async function submissionUserForCompany(companyId: number, userId: number, isSys
   const [rows] = await db.query<any[]>(
     `SELECT u.id, u.name, cu.company_id, cu.department_id, cr.source_role_id AS role_id, cr.name AS role_name,
             dep.name AS department_name, dep.name = 'HR Div.' AS isHrDept,
+            u.company_id AS user_company_id, u.department_id AS user_department_id, u.role_id AS user_role_id,
+            user_role.name AS user_role_name, user_dep.name AS user_department_name,
             COALESCE(cu.sick_leave_days, 0) AS sick, COALESCE(cu.personal_leave_days, 0) AS personal,
             COALESCE(cu.vacation_leave_days, 0) AS vacation
        FROM users u
+       LEFT JOIN roles user_role ON user_role.id = u.role_id
+       LEFT JOIN departments user_dep ON user_dep.id = u.department_id AND user_dep.company_id = u.company_id
        LEFT JOIN company_users cu ON cu.user_id = u.id AND cu.company_id = ? AND cu.membership_status = 'active'
        LEFT JOIN company_user_roles cur ON cur.company_user_id = cu.id AND cur.company_id = cu.company_id
        LEFT JOIN company_roles cr ON cr.id = cur.company_role_id AND cr.company_id = cu.company_id AND cr.is_active = 1 AND cr.deleted_at IS NULL
@@ -1287,14 +1293,29 @@ async function submissionUserForCompany(companyId: number, userId: number, isSys
   const user = rows[0]
   if (!user || (!user.company_id && !isSystemAdmin)) return null
   if (!user.company_id) {
-    // System admins can submit test requests in the selected company without creating a false employee membership.
-    Object.assign(user, {
-      company_id: companyId, department_id: null, department_name: null, role_id: null,
-      role_name: 'executive', isHrDept: 0, sick: 999, personal: 999, vacation: 999,
-    })
+    // System Admin อาจไม่มีแถว company_users แต่ยังมีโปรไฟล์หลักในบริษัทเดียวกัน
+    // ให้ใช้แผนก/บทบาทจาก users เพื่อคำนวณผู้จัดการและ flow ตามจริงก่อน
+    if (isSystemAdmin && Number(user.user_company_id) === companyId) {
+      Object.assign(user, {
+        company_id: companyId,
+        department_id: user.user_department_id ?? null,
+        department_name: user.user_department_name ?? null,
+        role_id: user.user_role_id ?? null,
+        role_name: user.user_role_name ?? null,
+        isHrDept: user.user_department_name === 'HR Div.' ? 1 : 0,
+        sick: 999, personal: 999, vacation: 999,
+      })
+    } else {
+      // บริษัทอื่นที่ไม่มีโปรไฟล์ของผู้ยื่น: ไม่มีแผนก/ผู้จัดการให้อ้างอิง จึงใช้ HR เป็น fallback
+      Object.assign(user, {
+        company_id: companyId, department_id: null, department_name: null, role_id: null,
+        role_name: 'executive', isHrDept: 0, sick: 999, personal: 999, vacation: 999,
+      })
+    }
   } else if (isSystemAdmin && (!user.role_name || String(user.role_name).trim().toLowerCase() === 'admin')) {
-    // An admin membership has no employee approval stage; route its test requests to the company's HR stage.
-    Object.assign(user, { role_id: null, role_name: 'executive', sick: 999, personal: 999, vacation: 999 })
+    // รักษาแผนก/บทบาท Admin ตาม membership จริงไว้ เพื่อให้คำนวณผู้จัดการ
+    // และ document_flow_rules ได้เหมือนผู้ยื่นคนอื่น ๆ; ไม่บังคับข้ามไป HR
+    Object.assign(user, { sick: 999, personal: 999, vacation: 999 })
   }
   return user
 }
@@ -1329,6 +1350,9 @@ export async function store(req: Request, res: Response) {
     : Number(rawResubmittedFromId)
   if (resubmittedFromId !== null && (!Number.isSafeInteger(resubmittedFromId) || resubmittedFromId < 1)) {
     throw httpError(400, 'เอกสารต้นฉบับไม่ถูกต้อง')
+  }
+  if (resubmittedFromId !== null) {
+    throw httpError(410, 'การยื่นใหม่ต้องแก้ไขจากเอกสารฉบับเดิม')
   }
   let raw = req.body?.values
   if (typeof raw === 'string') {
@@ -1398,20 +1422,6 @@ export async function store(req: Request, res: Response) {
   const conn = await db.getConnection()
   try {
     await conn.beginTransaction()
-    if (resubmittedFromId !== null) {
-      const [sourceRows] = await conn.query<any[]>(
-        `SELECT employee_user_id, kind, status FROM employee_requests
-          WHERE id = ? AND company_id = ? FOR UPDATE`,
-        [resubmittedFromId, companyId],
-      )
-      const source = sourceRows[0]
-      if (!source) throw httpError(404, 'ไม่พบเอกสารต้นฉบับ')
-      if (Number(source.employee_user_id) !== me) throw httpError(403, 'ยื่นแก้ไขได้เฉพาะเอกสารของตนเอง')
-      if (source.status !== 'rejected' || source.kind !== kind) {
-        throw httpError(409, 'เอกสารต้นฉบับไม่อยู่ในสถานะที่ยื่นแก้ไขได้')
-      }
-      if (source.kind === 'leave') throw httpError(409, 'เอกสารลาไม่สามารถแก้ไขหรือยื่นใหม่ได้')
-    }
     await conn.execute(
       `INSERT INTO employee_request_sequences (company_id, prefix, policy_year, last_no) VALUES (?, ?, ?, LAST_INSERT_ID(1))
        ON DUPLICATE KEY UPDATE last_no = LAST_INSERT_ID(last_no + 1)`, [companyId, PREFIX[kind], policy.year],
@@ -1534,13 +1544,10 @@ export async function store(req: Request, res: Response) {
   }
 }
 
-// ---------- ยื่นแก้ไขเอกสารฉบับเดิม (หลังถูกขอข้อมูลเพิ่มเติม) ----------
+// ---------- ยื่นแก้ไขเอกสารฉบับเดิม (หลังไม่อนุมัติ) ----------
 // ไม่สร้างคำขอหรือเลขที่ใหม่: อัปเดตเอกสารเดิม เพิ่ม revision_no และเก็บ snapshot ของรอบเดิม
-// ไว้ใน employee_request_rounds ก่อนล้างลายเซ็น เพื่อให้รอบใหม่กลับเข้าขั้นที่ขอข้อมูลได้
+// ไว้ใน employee_request_rounds ก่อนล้างลายเซ็น เพื่อให้ผู้ยื่นแก้จากใบเดิมแล้วยื่นใหม่ได้
 export async function resubmit(req: Request, res: Response) {
-  // เส้นทางเดิมถูกปิดแล้ว: การยื่นใหม่ต้อง POST สร้างคำขอใหม่พร้อม resubmittedFromId
-  throw httpError(410, 'โฟลว์นี้เปลี่ยนเป็นการสร้างคำขอใหม่จากเอกสารที่ไม่อนุมัติแล้ว')
-  /*
   const uploadedFiles = req.files as Record<string, NonNullable<typeof req.file>[]> | undefined
   const uploadedCertificate = uploadedFiles?.medicalCertificate?.[0]
   const uploadedSupportingDocuments = uploadedFiles?.supportingDocuments ?? []
@@ -1557,6 +1564,7 @@ export async function resubmit(req: Request, res: Response) {
     }
     if (!req.user!.isSystemAdmin) need(req, PERM.submit)
     const id = idParam(req), companyId = companyIdOf(req), me = req.user!.id, today = todayBangkok()
+    const expectedVersion = recordVersionOf(req)
     const kind = req.body?.kind as Kind
     if (!KINDS.includes(kind)) throw httpError(400, 'ประเภทเอกสารไม่ถูกต้อง')
     let raw = req.body?.values
@@ -1613,12 +1621,17 @@ export async function resubmit(req: Request, res: Response) {
     if (kind === 'timefix') oneOf(v.cause, ['forgot', 'device', 'offsite', 'other'], 'สาเหตุไม่ถูกต้อง')
 
     const head = headerFields(kind, v)
+    const deptManagerId = await findDepartmentManagerId(db as any, user.department_id, me)
+    const flowRule = await loadFlowRule(db as any, companyId, user, kind)
+    const flow = computeFlow(flowRule, user, deptManagerId)
+    const status = flow.firstStage
     const conn = await db.getConnection()
     try {
       await conn.beginTransaction()
       const [rows] = await conn.query<any[]>(
-        `SELECT id, request_no, kind, employee_user_id, manager_user_id, executive_user_id, status, rejected_stage,
-                info_request_stage, info_request_note, info_requested_at, revision_no,
+        `SELECT id, request_no, kind, employee_user_id, department_id, manager_user_id, executive_user_id,
+                policy_id, status, rejected_stage, info_request_stage, info_request_note, info_requested_at,
+                revision_no, record_version,
                 reason, rejection_note, days,
                 DATE_FORMAT(start_date,'%Y-%m-%d') AS start_date, DATE_FORMAT(end_date,'%Y-%m-%d') AS end_date,
                 DATE_FORMAT(submitted_at,'%Y-%m-%dT%H:%i:%s') AS submitted_at,
@@ -1631,9 +1644,8 @@ export async function resubmit(req: Request, res: Response) {
       if (Number(row.employee_user_id) !== me) throw httpError(403, 'ยื่นแก้ไขได้เฉพาะเอกสารของตนเอง')
       if (row.kind !== kind) throw httpError(400, 'ประเภทเอกสารต้องตรงกับเอกสารเดิม')
       if (row.status !== 'rejected') throw httpError(409, 'เอกสารนี้ไม่ได้อยู่ในสถานะไม่อนุมัติ')
-      // เริ่มพิจารณาใหม่ที่ขั้นที่ขอข้อมูลเพิ่มเติม ไม่ใช่เริ่มทั้งกระบวนการ
-      const resumeStage: 'manager' | 'executive' | 'hr' = row.info_request_stage ?? 'manager'
-      const status = resumeStage === 'executive' ? 'pending_exec' : resumeStage === 'hr' ? 'pending_hr' : 'pending_mgr'
+      if (kind === 'leave') throw httpError(409, 'เอกสารลาไม่สามารถแก้ไขและยื่นใหม่ได้')
+      if (Number(row.record_version) !== expectedVersion) throw staleRecordError()
       const roundNo = Number(row.revision_no ?? 0) + 1
 
       // เก็บ snapshot ของรอบเดิมก่อนล้างลายเซ็น (ตารางลายเซ็นมี 1 แถวต่อขั้น)
@@ -1657,51 +1669,27 @@ export async function resubmit(req: Request, res: Response) {
         `INSERT INTO employee_request_rounds
           (request_id, round_no, close_action, requested_stage, request_info_note, rejected_stage, rejection_note,
            submitted_at, rejected_at, resubmitted_at, request_snapshot, decisions_snapshot)
-         VALUES (?, ?, 'requested_info', ?, ?, NULL, NULL, ?, NULL, NOW(), ?, ?)`,
-        [id, roundNo, resumeStage, row.info_request_note ?? null, row.submitted_at, requestSnapshot, decisionsSnapshot],
+         VALUES (?, ?, 'rejected', NULL, NULL, ?, ?, ?, ?, NOW(), ?, ?)`,
+        [id, roundNo, row.rejected_stage ?? null, row.rejection_note ?? null, row.submitted_at,
+          row.last_rejected_at ?? row.decided_at ?? null, requestSnapshot, decisionsSnapshot],
       )
       await conn.execute('DELETE FROM employee_request_signatures WHERE request_id = ?', [id])
       const [update] = await conn.execute<any>(
         `UPDATE employee_requests
-            SET status = ?, start_date = ?, end_date = ?, days = ?, reason = ?,
+            SET status = ?, manager_user_id = ?, executive_user_id = ?, policy_id = ?, flow_json = ?,
+                start_date = ?, end_date = ?, days = ?, reason = ?,
                 rejected_stage = NULL, rejection_note = NULL,
                 info_request_stage = NULL, info_request_note = NULL, info_requested_by = NULL, info_requested_at = NULL,
-                revision_no = revision_no + 1, resubmitted_at = NOW(), decided_at = NULL
-          WHERE id = ? AND status = 'rejected'`,
-        [status, head.start, head.end, head.days, head.reason, id],
+                revision_no = revision_no + 1, resubmitted_at = NOW(), submitted_at = NOW(), decided_at = NULL,
+                record_version = record_version + 1, updated_at = CURRENT_TIMESTAMP
+          WHERE id = ? AND company_id = ? AND employee_user_id = ? AND status = 'rejected' AND record_version = ?`,
+        [status, flow.managerUserId, flow.executiveUserId, policy.id, JSON.stringify(flowSnapshotOf(flow)),
+          head.start, head.end, head.days, head.reason, id, companyId, me, expectedVersion],
       )
       if (!update.affectedRows) throw httpError(409, 'เอกสารไม่อยู่ในสถานะที่ยื่นแก้ไขได้')
 
       const s = (key: string) => nz(v[key])
-      if (kind === 'leave') {
-        await conn.execute(
-          `UPDATE employee_request_leave_details
-              SET leave_type_id = ?, by_hour = ?, start_time = ?, end_time = ?, hours = ?,
-                  has_medical_certificate = ?, child_birth_date = ?, compassionate_relation = ?
-            WHERE request_id = ?`,
-          [ctx.leaveType!.id, ctx.leaveType!.allowByHour && v.byHour === true ? 1 : 0, s('start'), s('end'), num(v.hours),
-            Boolean(uploadedCertificate) ? 1 : 0, s('childBirthDate'), s('compassionateRelation'), id],
-        )
-        if (uploadedCertificate) {
-          const fileHash = createHash('sha256').update(uploadedCertificateBytes).digest('hex')
-          await conn.execute(
-            `INSERT INTO employee_request_medical_certificates
-              (request_id, stored_name, original_name, mime_type, file_size, file_hash, storage_path, uploaded_by)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-            [id, path.basename(uploadedCertificate.filename), path.basename(uploadedCertificate.originalname),
-              uploadedCertificate.mimetype, uploadedCertificate.size, fileHash, uploadedCertificate.path, me],
-          )
-        }
-        for (const [index, file] of uploadedSupportingDocuments.entries()) {
-          await conn.execute(
-            `INSERT INTO employee_request_supporting_documents
-              (request_id, stored_name, original_name, mime_type, file_size, file_hash, storage_path, uploaded_by)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-            [id, path.basename(file.filename), path.basename(file.originalname.replace(/\\/g, '/')),
-              file.mimetype, file.size, createHash('sha256').update(uploadedSupportingDocumentBytes[index]!).digest('hex'), file.path, me],
-          )
-        }
-      } else if (kind === 'ot') {
+      if (kind === 'ot') {
         await conn.execute(
           `UPDATE employee_request_ot_details
               SET day_type = ?, work_date = ?, start_time = ?, end_time = ?, hours = ?, task = ?
@@ -1727,6 +1715,20 @@ export async function resubmit(req: Request, res: Response) {
             num(v.longitude), s('project'), s('customerName'), s('customerPosition'), s('phone'),
             s('workDetails'), s('remark'), id],
         )
+        // คำขอนอกสถานที่ที่สร้างจาก SALE เป็นรายการสะท้อนของเอกสารเดิม
+        // จึงต้องรีเซ็ต/อัปเดตแถว SALE เดิม ไม่สร้างรายการใหม่
+        const saleStatus = status === 'pending_mgr' ? 'pending_manager' : status === 'pending_exec' ? 'pending_executive' : 'pending_hr'
+        const saleApprover = status === 'pending_mgr' ? flow.managerUserId : status === 'pending_exec' ? flow.executiveUserId : null
+        await conn.execute(
+          `UPDATE sale_activity
+              SET status = ?, current_approver_id = ?, submitted_by = ?, submitted_at = CURRENT_TIMESTAMP,
+                  approved_by = NULL, approved_at = NULL, rejected_by = NULL, rejection_reason = NULL, rejected_at = NULL,
+                  activity_date = ?, start_time = ?, end_time = ?, customer_company = ?, address = ?, project = ?,
+                  customer_name = ?, position = ?, phone = ?, details = ?, notes = ?, record_version = record_version + 1
+            WHERE source_type = 'document' AND source_id = ? AND company_id = ? AND user_id = ?`,
+          [saleStatus, saleApprover, me, s('from'), s('outTime'), s('backTime') || s('outTime'), s('company'), s('address'), s('project'),
+            s('customerName') || '', s('customerPosition') || '', s('phone') || '', s('workDetails') || '', s('remark') || '', id, companyId, me],
+        )
       }
 
       const signatureFileId = signature
@@ -1744,10 +1746,10 @@ export async function resubmit(req: Request, res: Response) {
       const recipients = status === 'pending_mgr'
         ? [
             ...(await findDeptManagerIds(conn, companyId, user.department_id, me)),
-            ...[Number(row.manager_user_id)].filter((userId): userId is number => Number.isSafeInteger(userId)),
+            ...[flow.managerUserId].filter((userId): userId is number => Number.isSafeInteger(userId)),
           ]
         : status === 'pending_exec'
-          ? (Number(row.executive_user_id) ? [Number(row.executive_user_id)] : await findExecUserIds(conn, companyId))
+          ? (flow.executiveUserId ? [flow.executiveUserId] : await findExecUserIds(conn, companyId))
           : await findHrUserIds(conn, companyId, me)
       const emailNotificationIds = await notify(conn, recipients, id, 'submitted', approvalStageForStatus(status))
       await conn.execute(
@@ -1767,7 +1769,7 @@ export async function resubmit(req: Request, res: Response) {
         ipAddress: req.ip,
       })
       await deliverNotificationsSafely(emailNotificationIds)
-      res.json({ id, requestNo: row.request_no, status, revisionNo: roundNo })
+      res.json({ id, requestNo: row.request_no, status, revisionNo: roundNo, recordVersion: expectedVersion + 1 })
     } catch (error) {
       await conn.rollback()
       throw error
@@ -1781,7 +1783,6 @@ export async function resubmit(req: Request, res: Response) {
     }
     throw error
   }
-  */
 }
 
 // ---------- แก้ไขคำขอระหว่างรอผู้จัดการ ----------
@@ -1981,9 +1982,28 @@ export async function supportingDocument(req: Request, res: Response) {
 }
 
 // ---------- อนุมัติ / ไม่อนุมัติ / ยกเลิก ----------
-async function decide(req: Request, res: Response, action: 'approve' | 'reject', emailContext?: EmailApprovalContext) {
-  needDocumentModule(req)
-  need(req, PERM.review)
+type DecideOptions = {
+  /**
+   * SALE calls this adapter for an outside-work row that is already linked to
+   * employee_requests.  The document workflow remains the source of truth;
+   * only the document-module permission gate is skipped because the request
+   * was opened from the SALE module.  Stage/assignee/role checks below still
+   * apply exactly as they do in Document Management.
+   */
+  internalSource?: 'sale_activity'
+}
+
+async function decide(
+  req: Request,
+  res: Response,
+  action: 'approve' | 'reject',
+  emailContext?: EmailApprovalContext,
+  options: DecideOptions = {},
+) {
+  if (options.internalSource !== 'sale_activity') {
+    needDocumentModule(req)
+    need(req, PERM.review)
+  }
   const id = emailContext?.requestId ?? idParam(req)
   const companyId = emailContext?.companyId ?? companyIdOf(req)
   const me = req.user!.id
@@ -2192,6 +2212,39 @@ async function decide(req: Request, res: Response, action: 'approve' | 'reject',
     conn.release()
   }
 }
+
+/**
+ * Run the canonical employee-request approval workflow for a linked SALE
+ * outside-work row.  This intentionally delegates to decide() instead of
+ * duplicating status, assignment, signature and notification logic in SALE.
+ */
+export async function decideLinkedEmployeeRequest(
+  req: Request,
+  requestId: number,
+  action: 'approve' | 'reject',
+): Promise<{ id: number; status: string; recordVersion?: number }> {
+  if (!Number.isSafeInteger(requestId) || requestId < 1) throw httpError(400, 'Request not found')
+
+  const proxy = Object.create(req) as Request
+  proxy.params = { ...req.params, id: String(requestId) }
+  proxy.body = {
+    ...(req.body ?? {}),
+    recordVersion: req.body?.recordVersion ?? req.body?.record_version,
+  }
+
+  let responseBody: { id: number; status: string; recordVersion?: number } | null = null
+  const response = {
+    json(body: { id: number; status: string; recordVersion?: number }) {
+      responseBody = body
+      return response
+    },
+  } as unknown as Response
+
+  await decide(proxy, response, action, undefined, { internalSource: 'sale_activity' })
+  if (!responseBody) throw httpError(500, 'ไม่สามารถบันทึกผลการพิจารณาได้')
+  return responseBody as { id: number; status: string; recordVersion?: number }
+}
+
 export const approve = (req: Request, res: Response) => decide(req, res, 'approve')
 export const reject = (req: Request, res: Response) => decide(req, res, 'reject')
 
