@@ -517,14 +517,17 @@ if (item.key === "documents") {
                 || user.department === 'Deputy Managing Director');
               const canCreateSele = canViewModule(user, "sale_activity_create");
               const canReportSele = canViewModule(user, "sale_activity_report");
+              const saleCreateDisabled = isModuleDisabled(configuredModuleIcons, "sale_activity_create");
+              const salePendingDisabled = isModuleDisabled(configuredModuleIcons, "sale_activity_pending");
+              const saleReportDisabled = isModuleDisabled(configuredModuleIcons, "sale_activity_report");
               return <>
             <button className={`nav-item nav-button ${['sele-activity', 'sele-activity-create', 'sele-activity-pending'].includes(activeItem) ? 'has-active-child' : ''}`} onClick={() => setSeleOpen(open => !open)} aria-expanded={seleOpen}>
               <FaWaveSquare className="nav-icon" size={17} aria-hidden="true" /><span>{sidebarTranslations.items.seleActivity}</span><i className={seleOpen ? 'is-rotated' : ''}>⌄</i>
             </button>
             {seleOpen && <div className="subnav">
-              {canCreateSele && <button className={`nav-item nav-button ${activeItem === 'sele-activity-create' ? 'is-active' : ''}`} onClick={() => onNavigate?.('sele-activity-create')}><span>{sidebarTranslations.items.seleCreate}</span></button>}
-              {canReviewSele && <button className={`nav-item nav-button ${activeItem === 'sele-activity-pending' ? 'is-active' : ''}`} onClick={() => onNavigate?.('sele-activity-pending')}><span>{sidebarTranslations.items.selePending}</span></button>}
-              {canReportSele && <button className={`nav-item nav-button ${activeItem === 'sele-activity' ? 'is-active' : ''}`} onClick={() => onNavigate?.('sele-activity')}><span>{sidebarTranslations.items.seleReport}</span></button>}
+              {canCreateSele && <button className={`nav-item nav-button ${activeItem === 'sele-activity-create' ? 'is-active' : ''} ${saleCreateDisabled ? 'is-module-disabled' : ''}`} title={saleCreateDisabled ? sidebarTranslations.moduleDisabledHint : undefined} onClick={() => onNavigate?.('sele-activity-create')}><span>{sidebarTranslations.items.seleCreate}</span>{saleCreateDisabled && <em className="module-disabled-tag">{sidebarTranslations.disabledShort}</em>}</button>}
+              {canReviewSele && <button className={`nav-item nav-button ${activeItem === 'sele-activity-pending' ? 'is-active' : ''} ${salePendingDisabled ? 'is-module-disabled' : ''}`} title={salePendingDisabled ? sidebarTranslations.moduleDisabledHint : undefined} onClick={() => onNavigate?.('sele-activity-pending')}><span>{sidebarTranslations.items.selePending}</span>{salePendingDisabled && <em className="module-disabled-tag">{sidebarTranslations.disabledShort}</em>}</button>}
+              {canReportSele && <button className={`nav-item nav-button ${activeItem === 'sele-activity' ? 'is-active' : ''} ${saleReportDisabled ? 'is-module-disabled' : ''}`} title={saleReportDisabled ? sidebarTranslations.moduleDisabledHint : undefined} onClick={() => onNavigate?.('sele-activity')}><span>{sidebarTranslations.items.seleReport}</span>{saleReportDisabled && <em className="module-disabled-tag">{sidebarTranslations.disabledShort}</em>}</button>}
             </div>}
               </>;
             })()}
