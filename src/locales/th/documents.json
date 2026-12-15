@@ -651,7 +651,7 @@
       "todayOrFuture": "เลือกวันที่ตั้งแต่วันนี้เป็นต้นไป",
       "outingRange": "ยื่นย้อนหลังได้ไม่เกิน {days} วัน (หรือวันนี้/อนาคต)",
       "outTimeRequired": "ระบุเวลาออก",
-      "backAfterOut": "เวลากลับต้องหลังเวลาออก",
+      "backAfterOut": "เวลากลับต้องไม่เท่ากับเวลาออก (ข้ามวันได้)",
       "companyRequired": "ระบุบริษัท",
       "projectRequired": "ระบุโครงการ",
       "customerNameRequired": "ระบุชื่อลูกค้า",

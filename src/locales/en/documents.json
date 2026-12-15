@@ -706,7 +706,7 @@
       "todayOrFuture": "Select today or a future date",
       "outingRange": "Backdated requests are allowed up to {days} days (or today/future)",
       "outTimeRequired": "Enter a departure time",
-      "backAfterOut": "Return time must be after departure",
+      "backAfterOut": "Return time must differ from departure (overnight allowed)",
       "companyRequired": "Enter a company",
       "projectRequired": "Enter a project",
       "customerNameRequired": "Enter a customer name",

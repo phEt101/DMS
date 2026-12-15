@@ -191,7 +191,7 @@ export function validateRequest(kind: Kind, input: Values, ctx: ValidationContex
     const ago = v('from') ? diffDays(v('from'), today) : Infinity
     add((Boolean(v('from')) && v('from') >= today) || ago <= p.fixDays, 'outingRange', { days: p.fixDays })
     add(minutes(v('outTime')) >= 0, 'outTimeRequired')
-    add(!v('backTime') || minutes(v('backTime')) > minutes(v('outTime')), 'backAfterOut')
+    add(!v('backTime') || minutes(v('backTime')) !== minutes(v('outTime')), 'backAfterOut')
     add(Boolean(v('company')), 'companyRequired')
     add(Boolean(v('project')), 'projectRequired')
     add(Boolean(v('customerName')), 'customerNameRequired')
