@@ -615,7 +615,7 @@ saleActivityRouter.post('/', asyncHandler(async (req, res) => {
     const requiredValues = activityType === 'internal'
       ? [values[0], values[1], values[2], values[3], values[4], values[5], values[6], values[8], values[9]]
       : [values[3], values[4], values[5], values[6], values[8], values[9]]
-    if (!dateValid(date) || !/^([01]\d|2[0-3]):(00|30)$/.test(start) || !/^([01]\d|2[0-3]):(00|30)$/.test(end) || start >= end || requiredValues.some((value) => !value) || !/^\d{1,10}$/.test(values[8] ?? '')) throw httpError(400, 'รูปแบบเบอร์โทรไม่ถูกต้อง')
+    if (!dateValid(date) || !/^([01]\d|2[0-3]):(00|30)$/.test(start) || !/^([01]\d|2[0-3]):(00|30)$/.test(end) || start >= end || requiredValues.some((value) => !value) || !/^(?:\d{1,10}|-)$/.test(values[8] ?? '')) throw httpError(400, 'รูปแบบเบอร์โทรไม่ถูกต้อง')
     await assertActivityDateWithinPolicy(user.company.id, date)
     normalizedItems.push(values)
   }
@@ -933,7 +933,7 @@ saleActivityRouter.post('/:id/resubmit', asyncHandler(async (req, res) => {
     || !/^([01]\d|2[0-3]):(00|30)$/.test(end)
     || start >= end
     || required.some((value) => !value)
-    || !/^\d{1,10}$/.test(values[8] ?? '')) {
+    || !/^(?:\d{1,10}|-)$/.test(values[8] ?? '')) {
     throw httpError(400, 'รูปแบบข้อมูลหรือเบอร์โทรไม่ถูกต้อง')
   }
   await assertActivityDateWithinPolicy(user.company.id, date)
@@ -1043,7 +1043,7 @@ saleActivityRouter.put('/:id', asyncHandler(async (req, res) => {
     const required = activityType === 'internal'
       ? [values[0], values[1], values[2], values[3], values[4], values[5], values[6], values[8], values[9]]
       : [values[3], values[4], values[5], values[6], values[8], values[9]]
-    if (values.some((value, index) => value.length > limits[index]!) || !dateValid(date) || !/^([01]\d|2[0-3]):(00|30)$/.test(start) || !/^([01]\d|2[0-3]):(00|30)$/.test(end) || start >= end || required.some((item) => !item) || !/^\d{1,10}$/.test(values[8] ?? '')) throw httpError(400, 'รูปแบบเบอร์โทรไม่ถูกต้อง')
+    if (values.some((value, index) => value.length > limits[index]!) || !dateValid(date) || !/^([01]\d|2[0-3]):(00|30)$/.test(start) || !/^([01]\d|2[0-3]):(00|30)$/.test(end) || start >= end || required.some((item) => !item) || !/^(?:\d{1,10}|-)$/.test(values[8] ?? '')) throw httpError(400, 'รูปแบบเบอร์โทรไม่ถูกต้อง')
     return values
   }
 

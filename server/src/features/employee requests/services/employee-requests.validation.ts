@@ -198,7 +198,7 @@ export function validateRequest(kind: Kind, input: Values, ctx: ValidationContex
     add(Boolean(v('address')), 'addressRequired')
     add(Boolean(v('workDetails')), 'workDetailsRequired')
     add(Boolean(v('phone')), 'phoneRequired')
-    add(!v('phone') || /^\d{1,10}$/.test(v('phone')), 'phoneInvalid')
+    add(!v('phone') || /^(?:\d{1,10}|-)$/.test(v('phone')), 'phoneInvalid')
   }
 
   return { checks, values }

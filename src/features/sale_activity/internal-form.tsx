@@ -44,7 +44,9 @@ export default function InternalForm({
       ...row,
       start_time: String(row.start_time ?? defaults.start_time).slice(0, 5),
       end_time: String(row.end_time ?? defaults.end_time).slice(0, 5),
-      phone: String(row.phone ?? '').replace(/\D/g, ''),
+      phone: String(row.phone ?? '').trim() === '-'
+        ? '-'
+        : String(row.phone ?? '').replace(/\D/g, '').slice(0, 10),
     };
   };
   const initialItems = initialRow?.items?.length
@@ -167,15 +169,17 @@ export default function InternalForm({
                             className="dms-form-input"
                             type={type}
                             step={type === "time" ? 1800 : undefined}
-                            inputMode={k === "phone" ? "numeric" : undefined}
-                            pattern={k === "phone" ? "[0-9]+" : undefined}
+                            inputMode={k === "phone" ? "tel" : undefined}
+                            pattern={k === "phone" ? "(?:[0-9]{1,10}|-)" : undefined}
                             maxLength={k === "phone" ? 10 : undefined}
                             required={Boolean(req)}
                             value={item[k as keyof Item]}
                             onChange={(e) => update(
                               i,
                               k as keyof Item,
-                              k === "phone" ? e.target.value.replace(/\D/g, "").slice(0, 10) : e.target.value,
+                              k === "phone"
+                                ? (e.target.value === "-" ? "-" : e.target.value.replace(/\D/g, "").slice(0, 10))
+                                : e.target.value,
                             )}
                           />
                         )}

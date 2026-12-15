@@ -38,7 +38,9 @@ export default function SaleEntryModal({
     project: initialRow.project,
     customerName: initialRow.customer_name,
     customerPosition: initialRow.position,
-    phone: String(initialRow.phone ?? '').replace(/\D/g, '').slice(0, 10),
+    phone: String(initialRow.phone ?? '').trim() === '-'
+      ? '-'
+      : String(initialRow.phone ?? '').replace(/\D/g, '').slice(0, 10),
     workDetails: initialRow.details,
     remark: initialRow.notes,
   } : { outTime: defaultTimes.start, backTime: defaultTimes.end };
@@ -230,7 +232,9 @@ export default function SaleEntryModal({
       onChange={(key, value) =>
         setValues((current) => ({
           ...current,
-          [key]: key === "phone" ? String(value).replace(/\D/g, "").slice(0, 10) : value,
+          [key]: key === "phone"
+            ? (String(value) === '-' ? '-' : String(value).replace(/\D/g, "").slice(0, 10))
+            : value,
         }))
       }
       copy={{
