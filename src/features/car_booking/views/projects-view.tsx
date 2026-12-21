@@ -1,4 +1,29 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+
+// จำค่าที่ผู้ใช้ตั้งไว้ (ขอบเขต/ตัวกรอง/มุมมอง/หน้า) ต่อ user id — กลับมาจากหน้าไหนหรือออกจากระบบแล้วเข้าใหม่
+// ก็ยังแสดงตามที่ค้างไว้จนกว่าผู้ใช้จะเปลี่ยนเอง
+const STORAGE_KEY = 'car-booking-projects-view'
+
+function loadSavedState(userId: number): Partial<{
+  scope: 'mine' | 'all'
+  layout: 'grid' | 'list'
+  filter: ProjectFilter
+  projectStatus: ProjectStatusFilter
+  tripStatus: TripStatusFilter
+  vehicleFilter: VehicleFilter
+  dateFrom: string
+  dateTo: string
+  search: string
+  page: number
+  pageSize: number
+}> {
+  try {
+    const raw = localStorage.getItem(`${STORAGE_KEY}:${userId}`)
+    return raw ? JSON.parse(raw) : {}
+  } catch {
+    return {}
+  }
+}
 import {
   FaFileLines,
   FaFilter,
@@ -14,11 +39,13 @@ import {
   TRIP_STATUS_META,
   shortDate,
 } from '../constants'
-import type { CarBookingProject } from '../types'
+import type { CarBookingProject, CarBookingProjectVehicle } from '../types'
 import CbAvatar from '../components/avatar'
 
 type ProjectFilter = 'all' | 'todo' | 'run' | 'done'
 type ProjectStatusFilter = 'all' | CarBookingProject['status']
+type TripStatusFilter = 'all' | CarBookingProjectVehicle['status']
+type VehicleFilter = 'all' | string
 
 export default function ProjectsView({
   projects,
@@ -41,16 +68,37 @@ export default function ProjectsView({
   onFillTrip: (projectId: number, projectVehicleId: number, kind: 'pre' | 'return') => void
   onReview: (projectId: number, projectVehicleId: number) => void
 }) {
-  const [scope, setScope] = useState<'mine' | 'all'>('mine')
-  const [layout, setLayout] = useState<'grid' | 'list'>('grid')
-  const [filter, setFilter] = useState<ProjectFilter>('all')
-  const [projectStatus, setProjectStatus] = useState<ProjectStatusFilter>('all')
-  const [draftProjectStatus, setDraftProjectStatus] = useState<ProjectStatusFilter>('all')
-  const [search, setSearch] = useState('')
+  const saved = loadSavedState(userId)
+  const [scope, setScope] = useState<'mine' | 'all'>(saved.scope ?? 'mine')
+  const [layout, setLayout] = useState<'grid' | 'list'>(saved.layout ?? 'grid')
+  const [filter, setFilter] = useState<ProjectFilter>(saved.filter ?? 'all')
+  const [projectStatus, setProjectStatus] = useState<ProjectStatusFilter>(saved.projectStatus ?? 'all')
+  const [draftProjectStatus, setDraftProjectStatus] = useState<ProjectStatusFilter>(saved.projectStatus ?? 'all')
+  const [tripStatus, setTripStatus] = useState<TripStatusFilter>(saved.tripStatus ?? 'all')
+  const [draftTripStatus, setDraftTripStatus] = useState<TripStatusFilter>(saved.tripStatus ?? 'all')
+  const [vehicleFilter, setVehicleFilter] = useState<VehicleFilter>(saved.vehicleFilter ?? 'all')
+  const [draftVehicleFilter, setDraftVehicleFilter] = useState<VehicleFilter>(saved.vehicleFilter ?? 'all')
+  const [dateFrom, setDateFrom] = useState(saved.dateFrom ?? '')
+  const [draftDateFrom, setDraftDateFrom] = useState(saved.dateFrom ?? '')
+  const [dateTo, setDateTo] = useState(saved.dateTo ?? '')
+  const [draftDateTo, setDraftDateTo] = useState(saved.dateTo ?? '')
+  const [search, setSearch] = useState(saved.search ?? '')
   const [filterOpen, setFilterOpen] = useState(false)
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const [page, setPage] = useState(saved.page ?? 1)
+  const [pageSize, setPageSize] = useState(saved.pageSize ?? 10)
   const filterRef = useRef<HTMLDivElement>(null)
+
+  // บันทึกทุกครั้งที่ผู้ใช้เปลี่ยนค่า — เป็นตัวเดียวที่ทำให้ค่าค้างอยู่
+  useEffect(() => {
+    try {
+      localStorage.setItem(`${STORAGE_KEY}:${userId}`, JSON.stringify({
+        scope, layout, filter, projectStatus, tripStatus, vehicleFilter,
+        dateFrom, dateTo, search, page, pageSize,
+      }))
+    } catch {
+      // ไม่มีพื้นที่เก็บ (เช่น private mode) ก็ข้าม ไม่ให้พังหน้า
+    }
+  }, [userId, scope, layout, filter, projectStatus, tripStatus, vehicleFilter, dateFrom, dateTo, search, page, pageSize])
 
   useEffect(() => {
     if (!filterOpen) return
@@ -63,7 +111,7 @@ export default function ProjectsView({
 
   useEffect(() => {
     setPage(1)
-  }, [filter, projectStatus, scope, search])
+  }, [filter, projectStatus, tripStatus, vehicleFilter, dateFrom, dateTo, scope, search])
 
   const isDone = (project: CarBookingProject) => (
     project.status === 'cancelled'
@@ -81,8 +129,31 @@ export default function ProjectsView({
     ))
   }
 
+  // โครงการที่เกี่ยวข้องกับฉัน: ผู้เปิด / ผู้รับผิดชอบ / ผู้ใช้รถ (เหมือนปุ่มสลับของหน้าเอกสารรายบุคคล)
+  const isRelated = (project: CarBookingProject) => (
+    project.openerUserId === userId
+    || project.responsibleUserId === userId
+    || project.vehicles.some((vehicle) => vehicle.crew.some((member) => member.userId === userId))
+  )
+
+  const vehicleOptions = Array.from(new Map(
+    projects.flatMap((project) => project.vehicles).map((vehicle) => [String(vehicle.vehicleId), vehicle.licensePlate]),
+  ).entries()).sort((a, b) => a[1].localeCompare(b[1], 'th'))
+
+  const matchesVehicle = (project: CarBookingProject) => {
+    if (vehicleFilter === 'all') return true
+    return project.vehicles.some((vehicle) => String(vehicle.vehicleId) === vehicleFilter)
+  }
+  const matchesDates = (project: CarBookingProject) => (
+    (!dateFrom || project.endDate >= dateFrom) && (!dateTo || project.startDate <= dateTo)
+  )
+  const matchesTripStatus = (project: CarBookingProject) => {
+    if (tripStatus === 'all') return true
+    return project.vehicles.some((vehicle) => vehicle.status === tripStatus)
+  }
+
   const query = search.trim().toLocaleLowerCase('th')
-  const scopedProjects = projects.filter((project) => scope === 'all' || project.openerUserId === userId)
+  const scopedProjects = projects.filter((project) => scope === 'all' || isRelated(project))
   const searchedProjects = scopedProjects.filter((project) => {
     const statusMatches = projectStatus === 'all' || project.status === projectStatus
     const searchMatches = !query || [
@@ -95,7 +166,7 @@ export default function ProjectsView({
         ...vehicle.crew.map((member) => member.name),
       ]),
     ].some((value) => String(value ?? '').toLocaleLowerCase('th').includes(query))
-    return statusMatches && searchMatches
+    return statusMatches && searchMatches && matchesVehicle(project) && matchesDates(project) && matchesTripStatus(project)
   })
 
   const counts = {
@@ -115,19 +186,36 @@ export default function ProjectsView({
   const totalPages = Math.max(Math.ceil(filteredProjects.length / pageSize), 1)
   const safePage = Math.min(page, totalPages)
   const visibleProjects = filteredProjects.slice((safePage - 1) * pageSize, safePage * pageSize)
-  const activeFilterCount = projectStatus === 'all' ? 0 : 1
+  const activeFilterCount = (
+    (projectStatus === 'all' ? 0 : 1)
+    + (tripStatus === 'all' ? 0 : 1)
+    + (vehicleFilter === 'all' ? 0 : 1)
+    + (dateFrom ? 1 : 0)
+    + (dateTo ? 1 : 0)
+  )
 
   const openFilter = () => {
     setDraftProjectStatus(projectStatus)
+    setDraftTripStatus(tripStatus)
+    setDraftVehicleFilter(vehicleFilter)
+    setDraftDateFrom(dateFrom)
+    setDraftDateTo(dateTo)
     setFilterOpen((open) => !open)
   }
   const applyFilter = () => {
     setProjectStatus(draftProjectStatus)
+    setTripStatus(draftTripStatus)
+    setVehicleFilter(draftVehicleFilter)
+    setDateFrom(draftDateFrom)
+    setDateTo(draftDateTo)
     setFilterOpen(false)
   }
   const clearFilter = () => {
-    setProjectStatus('all')
-    setDraftProjectStatus('all')
+    setProjectStatus('all'); setDraftProjectStatus('all')
+    setTripStatus('all'); setDraftTripStatus('all')
+    setVehicleFilter('all'); setDraftVehicleFilter('all')
+    setDateFrom(''); setDraftDateFrom('')
+    setDateTo(''); setDraftDateTo('')
     setFilterOpen(false)
   }
 
@@ -262,8 +350,8 @@ export default function ProjectsView({
             <div className="documents-view-toggle documents-scope-toggle">
               <button
                 type="button"
-                aria-label="โครงการของฉัน"
-                title="โครงการของฉัน"
+                aria-label="ที่เกี่ยวข้องกับฉัน"
+                title="ที่เกี่ยวข้องกับฉัน (ผู้เปิด / ผู้รับผิดชอบ / ผู้ใช้รถ)"
                 aria-pressed={scope === 'mine'}
                 onClick={() => setScope('mine')}
               >
@@ -326,6 +414,32 @@ export default function ProjectsView({
                 <option value="cancelled">ยกเลิกแล้ว</option>
               </select>
             </label>
+            <label className="documents-filter-field">
+              <span>สถานะการใช้รถ</span>
+              <select value={draftTripStatus} onChange={(event) => setDraftTripStatus(event.target.value as TripStatusFilter)}>
+                <option value="all">ทุกสถานะ</option>
+                <option value="new">ยังไม่กรอก</option>
+                <option value="pre">รอ HR ตรวจก่อนเดินทาง</option>
+                <option value="using">กำลังใช้รถ</option>
+                <option value="rsub">รอ HR ตรวจรับคืน</option>
+                <option value="done">คืนรถแล้ว</option>
+              </select>
+            </label>
+            <label className="documents-filter-field">
+              <span>ทะเบียนรถ</span>
+              <select value={draftVehicleFilter} onChange={(event) => setDraftVehicleFilter(event.target.value)}>
+                <option value="all">ทุกคัน</option>
+                {vehicleOptions.map(([id, plate]) => <option key={id} value={id}>{plate}</option>)}
+              </select>
+            </label>
+            <label className="documents-filter-field">
+              <span>ใช้รถตั้งแต่</span>
+              <input type="date" value={draftDateFrom} onChange={(event) => setDraftDateFrom(event.target.value)} />
+            </label>
+            <label className="documents-filter-field">
+              <span>ถึง</span>
+              <input type="date" value={draftDateTo} onChange={(event) => setDraftDateTo(event.target.value)} />
+            </label>
             <div className="documents-filter-actions">
               <button type="button" className="documents-filter-reset" onClick={clearFilter}>ล้างตัวกรอง</button>
               <button type="submit" className="documents-filter-apply">แสดงผล</button>
@@ -378,7 +492,29 @@ export default function ProjectsView({
                       {project.soNumber ? <small className="documents-table-summary">SO {project.soNumber}</small> : null}
                     </td>
                     <td>{shortDate(project.startDate)}–{shortDate(project.endDate)}</td>
-                    <td>{project.vehicles.map((vehicle) => vehicle.licensePlate).join(', ') || '-'}</td>
+                    <td>
+                      {project.status === 'active' ? (
+                        <div className="cb-list-trips">
+                          {project.vehicles.map((vehicle) => (
+                            <span className="cb-list-trip" key={vehicle.id}>
+                              <span className="cb-plate">{vehicle.licensePlate}</span>
+                              <span className="cb-crew-stack" title={vehicle.crew.map((member) => member.name).join(', ') || 'ยังไม่ได้เลือก'}>
+                                {vehicle.crew.length
+                                  ? vehicle.crew.map((member) => (
+                                    <CbAvatar key={member.userId} userId={member.userId} name={member.name} small />
+                                  ))
+                                  : <small className="documents-table-summary">ยังไม่ได้เลือก</small>}
+                              </span>
+                              <span className={`cb-badge cb-badge--${TRIP_STATUS_META[vehicle.status].tone}`}>
+                                {TRIP_STATUS_META[vehicle.status].label}
+                              </span>
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span>{project.vehicles.map((vehicle) => vehicle.licensePlate).join(', ') || '-'}</span>
+                      )}
+                    </td>
                     <td>{project.responsibleName}</td>
                     <td>
                       <span className={`cb-badge cb-badge--${PROJECT_STATUS_META[project.status].tone}`}>

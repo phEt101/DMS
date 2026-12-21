@@ -790,6 +790,19 @@
   border-style: solid;
 }
 
+/* แถวรถแต่ละคันในมุมมองรายการ */
+.car-booking-page .cb-list-trips {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.car-booking-page .cb-list-trip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .car-booking-page .cb-av--sm {
   width: 24px;
   height: 24px;
