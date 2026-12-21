@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Translations } from '../../locales'
 import type { PageKey } from '../../services/routes/pageTypes'
 import { useAuth } from '../auth/hooks/use-auth'
@@ -97,9 +97,27 @@ export default function CarBookingPage({
 
   useEffect(() => {
     void load()
-    const handler = () => { void load() }
-    window.addEventListener(carBookingChangedEvent, handler)
-    return () => window.removeEventListener(carBookingChangedEvent, handler)
+  }, [load])
+
+  // Real-time: refresh on car-booking changes, when the window regains focus or the tab
+  // becomes visible. Skip while a modal is open so a half-filled form is not reset.
+  const modalOpenRef = useRef(false)
+  useEffect(() => {
+    modalOpenRef.current = modal !== null
+  }, [modal])
+  useEffect(() => {
+    const refreshQuietly = () => {
+      if (document.hidden || modalOpenRef.current) return
+      void load()
+    }
+    window.addEventListener(carBookingChangedEvent, refreshQuietly)
+    window.addEventListener('focus', refreshQuietly)
+    document.addEventListener('visibilitychange', refreshQuietly)
+    return () => {
+      window.removeEventListener(carBookingChangedEvent, refreshQuietly)
+      window.removeEventListener('focus', refreshQuietly)
+      document.removeEventListener('visibilitychange', refreshQuietly)
+    }
   }, [load])
 
   const findProject = (projectId: number) => projects.find((project) => project.id === projectId) ?? null
