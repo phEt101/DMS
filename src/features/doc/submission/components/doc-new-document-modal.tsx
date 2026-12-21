@@ -201,7 +201,7 @@ export default function DocNewDocumentModal(p: Props) {
             ? formatLeaveDayHour(Number(value) / p.hoursPerDay, p.hoursPerDay, p.copy.ledger.day, p.copy.ledger.hour, p.copy.ledger.minute, p.hourStep)
             : ''
           : String(value)
-        const emergency = p.selectedKind === 'leave' && (p.values.leaveType === 'emergency' || p.values.leaveType === 'personal' || p.values.leaveType === 'sick')
+        const emergency = p.selectedKind === 'leave' && ['emergency', 'personal', 'sick', 'unpaid'].includes(String(p.values.leaveType))
         const hourly = emergency && p.values.byHour === true
         const calendarLeave = p.selectedKind === 'leave' && Boolean(SPECIAL_LEAVE_HINTS[String(p.values.leaveType)])
         if (field.key === 'compassionateRelation' && p.values.leaveType !== 'compassionate_employee_family') return null

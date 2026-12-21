@@ -5,7 +5,7 @@ const leaveTypes = [
   ['sick', 'ลาป่วย', 'Sick leave', 'sick', true, 2],
   ['vacation', 'ลาพักร้อน', 'Vacation leave', 'vacation', true, 3],
   ['emergency', 'ลาพักร้อนฉุกเฉิน', 'Emergency vacation', 'vacation', true, 4],
-  ['unpaid', 'ลากิจไม่รับค่าจ้าง', 'Unpaid personal leave', 'none', false, 5],
+  ['unpaid', 'ลากิจไม่รับค่าจ้าง', 'Unpaid personal leave', 'none', true, 5],
   ['maternity', 'ลาคลอด', 'Maternity leave', 'none', false, 6],
   ['ordain', 'ลาบวช', 'Ordination leave', 'none', false, 7],
   ['other', 'ลาอื่น ๆ', 'Other leave', 'other', false, 9],

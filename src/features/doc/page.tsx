@@ -116,7 +116,7 @@ const validateSubmission = (kind: DocKind, values: FormValues, docs: MockDocumen
   const todayIso = todayInBangkok()
   const today = new Date(`${todayIso}T00:00:00`)
   if (kind === 'leave') {
-    const type = v('leaveType'), relation = v('compassionateRelation'), from = v('from'), to = v('to'), isHour = (type === 'emergency' || type === 'personal' || type === 'sick') && values.byHour === true
+    const type = v('leaveType'), relation = v('compassionateRelation'), from = v('from'), to = v('to'), isHour = (type === 'emergency' || type === 'personal' || type === 'sick' || type === 'unpaid') && values.byHour === true
     let qty = Number(v('days'))
     add(Boolean(from && to && to >= from), msg('dateRange'))
     if (type === 'compassionate_employee_family') {
@@ -924,11 +924,11 @@ export default function DocumentPage({ translations, view = 'all', language = 't
             : daysBetween(String(next.from), String(next.to))
           next.days = String(dateDays || '')
         }
-        next.byHour = !(next.leaveType === 'emergency' || next.leaveType === 'personal' || next.leaveType === 'sick') ? false : (current.byHour === true)
+        next.byHour = !['emergency', 'personal', 'sick', 'unpaid'].includes(String(next.leaveType)) ? false : (current.byHour === true)
         if (next.byHour === true) { next.start = ''; next.end = ''; next.to = next.from ?? '' }
         if (specialLeave) next.hours = ''
       }
-      if (selectedKind === 'leave' && (next.leaveType === 'emergency' || next.leaveType === 'personal' || next.leaveType === 'sick') && next.byHour === true) {
+      if (selectedKind === 'leave' && ['emergency', 'personal', 'sick', 'unpaid'].includes(String(next.leaveType)) && next.byHour === true) {
         next.to = next.from ?? ''
         const duration = (timeMinutes(String(next.end ?? '')) - timeMinutes(String(next.start ?? ''))) / 60
         next.hours = duration > 0 ? String(Math.ceil(duration / policy.hourStep) * policy.hourStep) : ''
