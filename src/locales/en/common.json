@@ -499,6 +499,7 @@
       "moduleGroupGeneral": "General",
       "moduleGroupSaleActivity": "SALE work records",
       "moduleGroupProjects": "Projects",
+      "moduleGroupCarBooking": "Car booking",
       "moduleGroupDocuments": "Document management",
       "moduleGroupSettings": "Settings",
       "iconName": "Icon name",
@@ -566,7 +567,12 @@
         "sale_activity_create": "Create SALE record",
         "sale_activity_pending": "SALE approval queue",
         "sale_activity_report": "SALE reports",
-        "sale_activity": "SALE activity log"
+        "sale_activity": "SALE activity log",
+        "car_booking_calendar": "Vehicle calendar",
+        "car_booking_projects": "Booking projects",
+        "car_booking_hr_check": "HR vehicle check",
+        "car_booking_report": "Vehicle usage report",
+        "car_booking_vehicles": "Vehicles"
       }
     },
     "settingsActivity": {
@@ -867,7 +873,13 @@
       "seleActivity": "SALE Work Records",
       "seleCreate": "Create record",
       "selePending": "Pending approval",
-      "seleReport": "Report"
+      "seleReport": "Report",
+      "carBooking": "Car booking",
+      "carBookingCalendar": "Vehicle calendar",
+      "carBookingProjects": "Booking projects",
+      "carBookingHrCheck": "HR check",
+      "carBookingReport": "Usage report",
+      "carBookingVehicles": "Vehicles"
     }
   },
   "topbar": {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import {
   FaBuilding,
+  FaCarSide,
   FaChartColumn,
   FaFileLines,
   FaGear,
@@ -23,6 +24,7 @@ import { defaultModuleIconNames, getModuleIcon } from "../features/settings/acce
 import { permissionModuleGroupDefinitions } from "../features/settings/access/modules/module-groups";
 import { listPermissionModuleIcons, permissionModulesChangedEvent } from "../features/settings/access/modules/services/modules.service";
 import { getUnreadAnnouncementCount } from "../features/doc/announcements/services/announcements.service";
+import { carBookingChangedEvent, fetchBadges } from "../features/car_booking/services/car-booking.service";
 
 const icons = {
   dashboard: FaTableCellsLarge,
@@ -47,6 +49,11 @@ type SidebarItem =
   | "sele-activity"
   | "sele-activity-create"
   | "sele-activity-pending"
+  | "car-booking-calendar"
+  | "car-booking-projects"
+  | "car-booking-hr-check"
+  | "car-booking-report"
+  | "car-booking-vehicles"
   | "documents"
   | "documents-all"
   | "documents-pending"
@@ -119,6 +126,7 @@ export default function Sidebar({
   const companyName = user?.company?.name || "Boswell";
   const [documentsOpen, setDocumentsOpen] = useState(true);
   const [seleOpen, setSeleOpen] = useState(true);
+  const [carBookingOpen, setCarBookingOpen] = useState(true);
   const [collapsedFlyout, setCollapsedFlyout] = useState<"projects" | "documents" | "settings" | null>(null);
   const [flyoutTop, setFlyoutTop] = useState(8);
   const projectsToggleRef = useRef<HTMLButtonElement>(null);
@@ -190,6 +198,33 @@ export default function Sidebar({
   }, [canOpenAnnouncements, activeItem]);
   const docBadge = pendingBadge + notificationsBadge;
 
+  const [carBadges, setCarBadges] = useState({ pendingHr: 0, myTodo: 0 });
+  const canOpenCarBooking = Boolean(user && (
+    canViewModule(user, "car_booking_calendar")
+    || canViewModule(user, "car_booking_projects")
+    || canViewModule(user, "car_booking_hr_check")
+    || canViewModule(user, "car_booking_report")
+    || canViewModule(user, "car_booking_vehicles")
+  ));
+  useEffect(() => {
+    if (!canOpenCarBooking) {
+      setCarBadges({ pendingHr: 0, myTodo: 0 });
+      return;
+    }
+    let cancelled = false;
+    const load = () => {
+      fetchBadges()
+        .then((badges) => { if (!cancelled) setCarBadges(badges) })
+        .catch(() => {});
+    };
+    load();
+    window.addEventListener(carBookingChangedEvent, load);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(carBookingChangedEvent, load);
+    };
+  }, [canOpenCarBooking, activeItem]);
+
   const toggleSidebarGroup = (
     group: "projects" | "documents" | "settings",
     isOpen: boolean,
@@ -227,6 +262,7 @@ export default function Sidebar({
     setDocumentsOpen(group === "documents");
     setSettingsOpen(group === "settings" || activeItem === "announcements");
     if (activeItem.startsWith("sele-")) setSeleOpen(true);
+    if (activeItem.startsWith("car-booking-")) setCarBookingOpen(true);
     setCollapsedFlyout(group);
     if (group && collapsed) {
       const anchor = group === "projects" ? projectsToggleRef.current : group === "documents" ? documentsToggleRef.current : settingsToggleRef.current;
@@ -529,6 +565,59 @@ if (item.key === "documents") {
               {canReviewSele && <button className={`nav-item nav-button ${activeItem === 'sele-activity-pending' ? 'is-active' : ''} ${salePendingDisabled ? 'is-module-disabled' : ''}`} title={salePendingDisabled ? sidebarTranslations.moduleDisabledHint : undefined} onClick={() => onNavigate?.('sele-activity-pending')}><span>{sidebarTranslations.items.selePending}</span>{salePendingDisabled && <em className="module-disabled-tag">{sidebarTranslations.disabledShort}</em>}</button>}
               {canReportSele && <button className={`nav-item nav-button ${activeItem === 'sele-activity' ? 'is-active' : ''} ${saleReportDisabled ? 'is-module-disabled' : ''}`} title={saleReportDisabled ? sidebarTranslations.moduleDisabledHint : undefined} onClick={() => onNavigate?.('sele-activity')}><span>{sidebarTranslations.items.seleReport}</span>{saleReportDisabled && <em className="module-disabled-tag">{sidebarTranslations.disabledShort}</em>}</button>}
             </div>}
+              </>;
+            })()}
+          </div>}
+          {canOpenCarBooking && <div className="nav-group">
+            {(() => {
+              const carItems: Array<{ key: PageKey; label: string; moduleName: string; badge: number }> = [
+                { key: "car-booking-calendar", label: sidebarTranslations.items.carBookingCalendar, moduleName: "car_booking_calendar", badge: 0 },
+                { key: "car-booking-projects", label: sidebarTranslations.items.carBookingProjects, moduleName: "car_booking_projects", badge: carBadges.myTodo },
+                { key: "car-booking-hr-check", label: sidebarTranslations.items.carBookingHrCheck, moduleName: "car_booking_hr_check", badge: carBadges.pendingHr },
+                { key: "car-booking-report", label: sidebarTranslations.items.carBookingReport, moduleName: "car_booking_report", badge: 0 },
+                { key: "car-booking-vehicles", label: sidebarTranslations.items.carBookingVehicles, moduleName: "car_booking_vehicles", badge: 0 },
+              ];
+              const visibleCarItems = carItems
+                .filter((carItem) => user && canViewModule(user, carItem.moduleName))
+                .map((carItem, index) => ({ carItem, index }))
+                .sort((left, right) => (
+                  (configuredModuleIcons[left.carItem.moduleName]?.sortOrder ?? left.index) -
+                  (configuredModuleIcons[right.carItem.moduleName]?.sortOrder ?? right.index)
+                ) || left.index - right.index)
+                .map(({ carItem }) => carItem);
+              return <>
+                <button
+                  type="button"
+                  className={`nav-item nav-button ${activeItem.startsWith("car-booking-") ? "has-active-child" : ""}`}
+                  onClick={() => setCarBookingOpen((open) => !open)}
+                  aria-expanded={carBookingOpen}
+                >
+                  <FaCarSide className="nav-icon" size={17} aria-hidden="true" />
+                  <span>{sidebarTranslations.items.carBooking}</span>
+                  {(carBadges.pendingHr + carBadges.myTodo) > 0 && <b className="item-count">{carBadges.pendingHr + carBadges.myTodo}</b>}
+                  <i className={carBookingOpen ? "is-rotated" : ""}>⌄</i>
+                </button>
+                {carBookingOpen && <div className="subnav">
+                  {visibleCarItems.map(({ key, label, moduleName, badge }) => {
+                    const deactivated = isModuleDisabled(configuredModuleIcons, moduleName);
+                    const blocked = deactivated && !user?.isSystemAdmin;
+                    return (
+                      <button
+                        type="button"
+                        key={key}
+                        className={`nav-item nav-button ${activeItem === key ? "is-active" : ""} ${deactivated ? "is-module-disabled" : ""}`}
+                        title={deactivated ? sidebarTranslations.moduleDisabledHint : undefined}
+                        aria-disabled={blocked}
+                        onClick={() => { if (!blocked) onNavigate?.(key); }}
+                      >
+                        <SidebarModuleIcon moduleName={moduleName} configuredIcons={configuredModuleIcons} />
+                        <span>{label}</span>
+                        {deactivated && <em className="module-disabled-tag">{sidebarTranslations.disabledShort}</em>}
+                        {badge > 0 && <b className="item-count">{badge}</b>}
+                      </button>
+                    );
+                  })}
+                </div>}
               </>;
             })()}
           </div>}

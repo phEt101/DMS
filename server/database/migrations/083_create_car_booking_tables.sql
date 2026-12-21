@@ -1,0 +1,93 @@
+-- ระบบจองรถ: รถmaster, โครงการจองรถ, รถในโครงการ (รวมข้อมูลก่อน/หลังเดินทาง) และรายชื่อผู้ใช้รถ
+-- ตั้งใจเก็บทุกอย่างใน 4 ตาราง ไม่มีตารางไฟล์แนบ/รายงาน/ประวัติแยก เพื่อไม่ให้ฐานข้อมูลโตและไม่มีไฟล์ขยะ
+CREATE TABLE IF NOT EXISTS car_booking_vehicles (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  company_id BIGINT UNSIGNED NOT NULL,
+  license_plate VARCHAR(30) NOT NULL,
+  vehicle_type VARCHAR(50) NOT NULL DEFAULT 'รถยนต์',
+  created_by BIGINT UNSIGNED NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY car_booking_vehicles_company_plate_unique (company_id, license_plate),
+  KEY car_booking_vehicles_company_index (company_id),
+  CONSTRAINT car_booking_vehicles_company_fk FOREIGN KEY (company_id) REFERENCES companies (id),
+  CONSTRAINT car_booking_vehicles_created_by_fk FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='ทะเบียนรถสำหรับจอง';
+
+CREATE TABLE IF NOT EXISTS car_booking_projects (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  company_id BIGINT UNSIGNED NOT NULL,
+  name VARCHAR(255) NOT NULL,
+  so_number VARCHAR(100) NULL,
+  start_date DATE NOT NULL,
+  end_date DATE NOT NULL,
+  status ENUM('waiting_team','active','cancelled') NOT NULL DEFAULT 'waiting_team' COMMENT 'waiting_team=รอผู้รับผิดชอบเลือกผู้ใช้รถ, active=ใช้งานได้, cancelled=ยกเลิก',
+  opener_user_id BIGINT UNSIGNED NOT NULL,
+  responsible_user_id BIGINT UNSIGNED NOT NULL,
+  cancelled_by BIGINT UNSIGNED NULL,
+  cancelled_at DATETIME NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY car_booking_projects_company_status_dates_index (company_id, status, start_date, end_date),
+  KEY car_booking_projects_opener_index (opener_user_id),
+  KEY car_booking_projects_responsible_index (responsible_user_id),
+  CONSTRAINT car_booking_projects_company_fk FOREIGN KEY (company_id) REFERENCES companies (id),
+  CONSTRAINT car_booking_projects_opener_fk FOREIGN KEY (opener_user_id) REFERENCES users (id),
+  CONSTRAINT car_booking_projects_responsible_fk FOREIGN KEY (responsible_user_id) REFERENCES users (id),
+  CONSTRAINT car_booking_projects_cancelled_by_fk FOREIGN KEY (cancelled_by) REFERENCES users (id) ON DELETE SET NULL,
+  CONSTRAINT car_booking_projects_date_check CHECK (end_date >= start_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='โครงการจองรถ';
+
+CREATE TABLE IF NOT EXISTS car_booking_project_vehicles (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  project_id BIGINT UNSIGNED NOT NULL,
+  vehicle_id BIGINT UNSIGNED NOT NULL,
+  status ENUM('new','pre','using','rsub','done') NOT NULL DEFAULT 'new' COMMENT 'new=ยังไม่กรอก, pre=รอ HR ตรวจก่อนเดินทาง, using=กำลังใช้รถ, rsub=รอ HR ตรวจรับคืน, done=คืนรถแล้ว',
+  destination VARCHAR(255) NULL,
+  pre_filled_by BIGINT UNSIGNED NULL,
+  pre_filled_at DATETIME NULL,
+  pre_odometer INT UNSIGNED NULL,
+  pre_fuel TINYINT UNSIGNED NULL COMMENT '0=0-25%, 1=26-50%, 2=51-75%, 3=76-100%',
+  pre_check_front VARCHAR(255) NULL COMMENT 'NULL=ปกติ, ข้อความ=ไม่ปกติพร้อมหมายเหตุ',
+  pre_check_rear VARCHAR(255) NULL,
+  pre_check_left VARCHAR(255) NULL,
+  pre_check_right VARCHAR(255) NULL,
+  pre_checked_by BIGINT UNSIGNED NULL,
+  pre_checked_at DATE NULL,
+  pre_checked_signature_id BIGINT UNSIGNED NULL COMMENT 'snapshot ลายเซ็นผู้ตรวจ HR จาก signature_images',
+  return_filled_by BIGINT UNSIGNED NULL,
+  return_filled_at DATETIME NULL,
+  return_odometer INT UNSIGNED NULL,
+  return_fuel TINYINT UNSIGNED NULL,
+  return_refuel_cost DECIMAL(10,2) NULL COMMENT 'NULL=ไม่ได้เติมน้ำมัน',
+  return_check_front VARCHAR(255) NULL,
+  return_check_rear VARCHAR(255) NULL,
+  return_check_left VARCHAR(255) NULL,
+  return_check_right VARCHAR(255) NULL,
+  return_checked_by BIGINT UNSIGNED NULL,
+  return_checked_at DATE NULL,
+  return_checked_signature_id BIGINT UNSIGNED NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY car_booking_project_vehicles_project_vehicle_unique (project_id, vehicle_id),
+  KEY car_booking_project_vehicles_vehicle_status_index (vehicle_id, status),
+  KEY car_booking_project_vehicles_status_index (status),
+  CONSTRAINT car_booking_project_vehicles_project_fk FOREIGN KEY (project_id) REFERENCES car_booking_projects (id) ON DELETE CASCADE,
+  CONSTRAINT car_booking_project_vehicles_vehicle_fk FOREIGN KEY (vehicle_id) REFERENCES car_booking_vehicles (id),
+  CONSTRAINT car_booking_project_vehicles_pre_by_fk FOREIGN KEY (pre_filled_by) REFERENCES users (id) ON DELETE SET NULL,
+  CONSTRAINT car_booking_project_vehicles_pre_checked_by_fk FOREIGN KEY (pre_checked_by) REFERENCES users (id) ON DELETE SET NULL,
+  CONSTRAINT car_booking_project_vehicles_pre_sig_fk FOREIGN KEY (pre_checked_signature_id) REFERENCES signature_images (id) ON DELETE SET NULL,
+  CONSTRAINT car_booking_project_vehicles_return_by_fk FOREIGN KEY (return_filled_by) REFERENCES users (id) ON DELETE SET NULL,
+  CONSTRAINT car_booking_project_vehicles_return_checked_by_fk FOREIGN KEY (return_checked_by) REFERENCES users (id) ON DELETE SET NULL,
+  CONSTRAINT car_booking_project_vehicles_return_sig_fk FOREIGN KEY (return_checked_signature_id) REFERENCES signature_images (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='รถในแต่ละโครงการและข้อมูลเดินทางก่อน/หลัง';
+
+CREATE TABLE IF NOT EXISTS car_booking_crew (
+  project_vehicle_id BIGINT UNSIGNED NOT NULL,
+  user_id BIGINT UNSIGNED NOT NULL,
+  sort_order TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (project_vehicle_id, user_id),
+  KEY car_booking_crew_user_index (user_id),
+  CONSTRAINT car_booking_crew_project_vehicle_fk FOREIGN KEY (project_vehicle_id) REFERENCES car_booking_project_vehicles (id) ON DELETE CASCADE,
+  CONSTRAINT car_booking_crew_user_fk FOREIGN KEY (user_id) REFERENCES users (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='ผู้ใช้รถแต่ละคันในโครงการ (สูงสุด 5 คนต่อคัน)';

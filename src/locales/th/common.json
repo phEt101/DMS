@@ -498,6 +498,7 @@
       "moduleGroupGeneral": "ทั่วไป",
       "moduleGroupSaleActivity": "บันทึกการทำงาน SALE",
       "moduleGroupProjects": "โครงการทั้งหมด",
+      "moduleGroupCarBooking": "จองรถ",
       "moduleGroupDocuments": "จัดการเอกสาร",
       "moduleGroupSettings": "ตั้งค่า",
       "iconName": "ชื่อไอคอน",
@@ -565,7 +566,12 @@
         "sale_activity_create": "สร้างรายการ SALE",
         "sale_activity_pending": "รออนุมัติ SALE",
         "sale_activity_report": "รายงาน SALE",
-        "sale_activity": "บันทึกการทำงาน SALE"
+        "sale_activity": "บันทึกการทำงาน SALE",
+        "car_booking_calendar": "ปฏิทินรถ",
+        "car_booking_projects": "โครงการจองรถ",
+        "car_booking_hr_check": "รอ HR ตรวจ",
+        "car_booking_report": "รายงานการใช้รถ",
+        "car_booking_vehicles": "ข้อมูลรถ"
       }
     },
     "settingsActivity": {
@@ -866,7 +872,13 @@
       "seleActivity": "บันทึกการทำงาน SALE",
       "seleCreate": "สร้างรายการ",
       "selePending": "รออนุมัติ",
-      "seleReport": "รายงาน"
+      "seleReport": "รายงาน",
+      "carBooking": "จองรถ",
+      "carBookingCalendar": "ปฏิทินรถ",
+      "carBookingProjects": "โครงการจองรถ",
+      "carBookingHrCheck": "รอ HR ตรวจ",
+      "carBookingReport": "รายงานการใช้รถ",
+      "carBookingVehicles": "ข้อมูลรถ"
     }
   },
   "topbar": {

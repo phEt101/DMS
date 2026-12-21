@@ -118,6 +118,13 @@ function modulesForPath(path: string, method: string, awaitingMe = false): strin
     return ["documents"];
   }
   if (path.startsWith("/payslips")) return ["documents_payslips"];
+  if (path.startsWith("/car-bookings")) {
+    const all = ["car_booking_calendar", "car_booking_projects", "car_booking_hr_check", "car_booking_report", "car_booking_vehicles"];
+    if (path.includes("/hr/")) return ["car_booking_hr_check"];
+    if (path.startsWith("/car-bookings/projects")) return method === "GET" ? all : ["car_booking_projects"];
+    if (path.startsWith("/car-bookings/vehicles")) return method === "GET" ? all : ["car_booking_vehicles"];
+    return all;
+  }
   if (path.startsWith("/announcements")) return ["announcements"];
   if (path.startsWith("/surveys")) return ["survey"];
   if (path.startsWith("/projects/cm")) return ["projects_cm"];

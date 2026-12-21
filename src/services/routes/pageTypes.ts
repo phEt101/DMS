@@ -7,6 +7,11 @@ export type PageKey =
   | 'sele-activity'
   | 'sele-activity-create'
   | 'sele-activity-pending'
+  | 'car-booking-calendar'
+  | 'car-booking-projects'
+  | 'car-booking-hr-check'
+  | 'car-booking-report'
+  | 'car-booking-vehicles'
   | 'documents'
   | 'documents-all'
   | 'documents-pending'
@@ -32,6 +37,7 @@ export type PageKey =
 export const pageKeys: PageKey[] = [
   'dashboard','projects','projects-cm','projects-cm-create','survey',
   'sele-activity','sele-activity-create','sele-activity-pending',
+  'car-booking-calendar','car-booking-projects','car-booking-hr-check','car-booking-report','car-booking-vehicles',
   'documents','documents-all','documents-pending','documents-ledger','documents-calendar',
   'report','documents-employees','documents-policy','documents-flow-rules','documents-notifications','documents-payslips','announcements',
   'settings-user','settings-user-access','settings-roles','settings-departments','settings-permissions','settings-modules','settings-companies','settings-activity','settings-sessions'

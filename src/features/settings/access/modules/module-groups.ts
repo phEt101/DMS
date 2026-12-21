@@ -2,6 +2,7 @@ type PermissionModuleGroupLabelKey =
   | "moduleGroupGeneral"
   | "moduleGroupSaleActivity"
   | "moduleGroupProjects"
+  | "moduleGroupCarBooking"
   | "moduleGroupDocuments"
   | "moduleGroupSettings";
 
@@ -18,6 +19,10 @@ export const permissionModuleGroupDefinitions: Array<{
     keys: ["sale_activity_create", "sale_activity_pending", "sale_activity_report"],
   },
   { labelKey: "moduleGroupProjects", keys: ["projects", "projects_cm", "survey"] },
+  {
+    labelKey: "moduleGroupCarBooking",
+    keys: ["car_booking_calendar", "car_booking_projects", "car_booking_hr_check", "car_booking_report", "car_booking_vehicles"],
+  },
   {
     labelKey: "moduleGroupDocuments",
     keys: [
@@ -48,6 +53,11 @@ export const moduleLabels: Record<string, string> = {
   sale_activity_create: "สร้างรายการ SALE",
   sale_activity_pending: "รออนุมัติ SALE",
   sale_activity_report: "รายงาน SALE",
+  car_booking_calendar: "ปฏิทินรถ",
+  car_booking_projects: "โครงการจองรถ",
+  car_booking_hr_check: "รอ HR ตรวจ",
+  car_booking_report: "รายงานการใช้รถ",
+  car_booking_vehicles: "ข้อมูลรถ",
   // ชื่อเดิมคงไว้เป็น fallback สำหรับข้อมูลเก่าที่ยังไม่ผ่าน migration
   sale_activity: "บันทึกการทำงาน SALE",
   documents: "รายการใบลา",

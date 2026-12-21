@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { Router } from "express";
 import { authRouter } from "./auth/routes/auth.routes.js";
 import { saleActivityRouter } from "./sale_activity/routes.js";
+import { carBookingRouter } from "./car_booking/routes.js";
 import { activityRouter } from "./settings/activity/routes/activity.routes.js";
 import { sessionsRouter } from "./settings/sessions/routes/sessions.routes.js";
 import { dashboardRouter } from "./dashboard/routes/dashboard.routes.js";
@@ -52,6 +53,7 @@ apiRouter.use(asyncHandler(requireAuth));
 // Keep the legacy endpoint as an alias so existing clients continue to work.
 apiRouter.use('/sale-activity', saleActivityRouter);
 apiRouter.use('/sele-activity', saleActivityRouter);
+apiRouter.use('/car-bookings', carBookingRouter);
 
 apiRouter.use("/project-types", projectTypesRouter);
 apiRouter.use("/postal-codes", postalCodesRouter);

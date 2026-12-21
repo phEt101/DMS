@@ -1,0 +1,1185 @@
+.car-booking-page {
+  --cb-bg: #eef0f6;
+  --cb-card: #ffffff;
+  --cb-tx: #1b1b2f;
+  --cb-mu: #6b6f85;
+  --cb-bd: #e4e6ef;
+  --cb-pr: #4f3be0;
+  --cb-pl: #ece9ff;
+  --cb-ok: #dff5e6;
+  --cb-okt: #1e7a3c;
+  --cb-wa: #fdf0c8;
+  --cb-wat: #8a6200;
+  --cb-er: #fde3e3;
+  --cb-ert: #b42318;
+  color: var(--cb-tx);
+  font-size: 14px;
+}
+
+.car-booking-page .documents-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.car-booking-page .documents-heading span {
+  display: block;
+  margin-top: 4px;
+  color: var(--cb-mu);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.car-booking-page label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--cb-tx);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.car-booking-page label em {
+  color: var(--cb-ert);
+  font-style: normal;
+}
+
+.car-booking-page input,
+.car-booking-page select,
+.car-booking-page textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 11px 13px;
+  border: 1px solid var(--cb-bd);
+  border-radius: 12px;
+  background: var(--cb-card);
+  color: var(--cb-tx);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.car-booking-page input:focus,
+.car-booking-page select:focus,
+.car-booking-page textarea:focus {
+  outline: 2px solid var(--cb-pl);
+  outline-offset: 1px;
+  border-color: var(--cb-pr);
+}
+
+.car-booking-page select {
+  cursor: pointer;
+}
+
+.car-booking-page .cb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px 20px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--cb-pr);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  line-height: 1.25;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(79, 59, 224, 0.28);
+}
+
+.car-booking-page .cb-btn:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.car-booking-page .cb-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.car-booking-page .cb-btn--ghost {
+  background: var(--cb-bg);
+  color: var(--cb-tx);
+  box-shadow: none;
+}
+
+.car-booking-page .cb-btn--sm {
+  padding: 6px 12px;
+  border-radius: 12px;
+  font-size: 12px;
+  box-shadow: none;
+}
+
+.car-booking-page .cb-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.car-booking-page .cb-bar-start {
+  margin-right: auto;
+}
+
+.car-booking-page .cb-hint {
+  color: var(--cb-mu);
+}
+
+.car-booking-page .cb-badt {
+  color: var(--cb-ert);
+}
+
+.car-booking-page .cb-btn--ghost.cb-badt {
+  color: var(--cb-ert);
+}
+
+.car-booking-page .cb-normal {
+  font-weight: 400;
+}
+
+.car-booking-page .cb-mb {
+  margin-bottom: 12px;
+}
+
+.car-booking-page .cb-mt {
+  margin-top: 14px;
+}
+
+.car-booking-page .cb-mt-sm {
+  margin-top: 6px;
+  margin-bottom: 6px;
+}
+
+/* modal */
+.car-booking-page .cb-ov {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(10, 10, 30, 0.5);
+}
+
+.car-booking-page .cb-md {
+  width: 100%;
+  max-width: 720px;
+  max-height: 100%;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 22px;
+  border-radius: 22px;
+  background: var(--cb-card);
+  color: var(--cb-tx);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+}
+
+.car-booking-page .cb-md--wide {
+  max-width: 980px;
+}
+
+.car-booking-page .cb-md-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.car-booking-page .cb-md-head h2 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  line-height: 1.3;
+}
+
+.car-booking-page .cb-icon-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--cb-bd);
+  border-radius: 50%;
+  background: var(--cb-card);
+  color: var(--cb-mu);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.car-booking-page .cb-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.car-booking-page .cb-full {
+  grid-column: 1 / -1;
+}
+
+.car-booking-page .cb-box {
+  margin-bottom: 14px;
+  padding: 14px;
+  border: 1px solid var(--cb-bd);
+  border-radius: 18px;
+}
+
+.car-booking-page .cb-box h4 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+
+.car-booking-page .cb-box p {
+  margin: 2px 0;
+  color: var(--cb-mu);
+}
+
+.car-booking-page .cb-box--danger {
+  border-color: var(--cb-ert);
+}
+
+.car-booking-page .cb-box--warn {
+  border-color: var(--cb-wat);
+  background: var(--cb-wa);
+}
+
+.car-booking-page .cb-box--warn > b {
+  color: var(--cb-wat);
+}
+
+.car-booking-page .cb-box--warn p {
+  color: var(--cb-tx);
+}
+
+.car-booking-page .cb-badge {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.car-booking-page .cb-badge--w {
+  background: var(--cb-wa);
+  color: var(--cb-wat);
+}
+
+.car-booking-page .cb-badge--o {
+  background: var(--cb-ok);
+  color: var(--cb-okt);
+}
+
+.car-booking-page .cb-badge--p {
+  background: var(--cb-pl);
+  color: var(--cb-pr);
+}
+
+.car-booking-page .cb-badge--e {
+  background: var(--cb-er);
+  color: var(--cb-ert);
+}
+
+/* project cards */
+.car-booking-page .cb-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 14px;
+}
+
+.car-booking-page .cb-card {
+  padding: 16px;
+  border: 1px solid var(--cb-bd);
+  border-radius: 20px;
+  background: var(--cb-card);
+  color: var(--cb-tx);
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.car-booking-page .cb-card:hover {
+  border-color: var(--cb-pr);
+  box-shadow: 0 8px 24px rgba(60, 50, 150, 0.12);
+}
+
+.car-booking-page .cb-card h3 {
+  margin: 10px 0 2px;
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.car-booking-page .cb-card p {
+  margin: 0 0 2px;
+  color: var(--cb-mu);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.car-booking-page .cb-card p b {
+  color: var(--cb-tx);
+  font-weight: 600;
+}
+
+.car-booking-page .cb-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.car-booking-page .cb-ic {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--cb-pl);
+  font-size: 20px;
+}
+
+.car-booking-page .cb-cr {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--cb-bd);
+}
+
+.car-booking-page .cb-cr small {
+  font-size: 12px;
+}
+
+.car-booking-page .cb-pvrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 0;
+}
+
+.car-booking-page .cb-pvrow + .cb-pvrow {
+  border-top: 1px solid var(--cb-bd);
+}
+
+/* vehicle picker */
+.car-booking-page .cb-carg {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+  gap: 10px;
+}
+
+.car-booking-page .cb-car {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--cb-bd);
+  border-radius: 16px;
+  background: var(--cb-card);
+  text-align: center;
+  cursor: pointer;
+}
+
+.car-booking-page .cb-car b {
+  font-size: 17px;
+}
+
+.car-booking-page .cb-car small {
+  color: var(--cb-mu);
+}
+
+.car-booking-page .cb-car svg {
+  color: var(--cb-pr);
+}
+
+.car-booking-page .cb-car--sel {
+  border-color: var(--cb-pr);
+  background: var(--cb-pl);
+  box-shadow: 0 0 0 2px var(--cb-pr) inset;
+}
+
+.car-booking-page .cb-car--off {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.car-booking-page .cb-car--off svg {
+  color: #a3a7b8;
+}
+
+.car-booking-page .cb-use {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  color: var(--cb-mu);
+  font-size: 11px;
+  text-align: left;
+}
+
+.car-booking-page .cb-use-hit {
+  color: var(--cb-ert);
+  font-weight: 700;
+}
+
+/* team picker */
+.car-booking-page .cb-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.car-booking-page .cb-count {
+  color: var(--cb-pr);
+  font-weight: 700;
+}
+
+.car-booking-page .cb-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.car-booking-page .cb-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px 4px 4px;
+  border-radius: 20px;
+  background: var(--cb-pl);
+  color: var(--cb-pr);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.car-booking-page .cb-chip--static {
+  padding: 6px 12px;
+}
+
+.car-booking-page .cb-chip small {
+  opacity: 0.7;
+  font-weight: 500;
+}
+
+.car-booking-page .cb-chip button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-left: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--cb-card);
+  color: var(--cb-ert);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.car-booking-page .cb-av {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  box-sizing: border-box;
+  border: 2px solid;
+  border-radius: 50%;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.car-booking-page .cb-av--sm {
+  width: 24px;
+  height: 24px;
+  font-size: 13px;
+}
+
+.car-booking-page .cb-combo {
+  position: relative;
+}
+
+.car-booking-page .cb-dd {
+  display: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  z-index: 5;
+  margin-top: 4px;
+  max-height: 190px;
+  overflow: auto;
+  border: 1px solid var(--cb-bd);
+  border-radius: 12px;
+  background: var(--cb-card);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+}
+
+.car-booking-page .cb-combo:focus-within .cb-dd {
+  display: block;
+}
+
+.car-booking-page .cb-dd-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 13px;
+  cursor: pointer;
+}
+
+.car-booking-page .cb-dd-item:hover {
+  background: var(--cb-pl);
+}
+
+.car-booking-page .cb-dd-item small {
+  color: var(--cb-mu);
+}
+
+.car-booking-page .cb-dd-empty {
+  padding: 10px 13px;
+  color: var(--cb-mu);
+  cursor: default;
+}
+
+/* checklists + fuel */
+.car-booking-page .cb-ckg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.car-booking-page .cb-ck {
+  padding: 8px 10px;
+  border: 1px solid var(--cb-bd);
+  border-radius: 12px;
+}
+
+.car-booking-page .cb-ckr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.car-booking-page .cb-ckr small {
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.car-booking-page .cb-seg {
+  display: flex;
+  gap: 6px;
+}
+
+.car-booking-page .cb-seg label {
+  margin: 0;
+  padding: 4px 10px;
+  border: 1px solid var(--cb-bd);
+  border-radius: 20px;
+  background: var(--cb-card);
+  color: var(--cb-tx);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.car-booking-page .cb-seg input,
+.car-booking-page .cb-fuel input {
+  display: none;
+  width: auto;
+  padding: 0;
+}
+
+.car-booking-page .cb-seg label:first-child:has(input:checked) {
+  border-color: var(--cb-okt);
+  background: var(--cb-ok);
+  color: var(--cb-okt);
+}
+
+.car-booking-page .cb-seg label:nth-child(2):has(input:checked) {
+  border-color: var(--cb-ert);
+  background: var(--cb-er);
+  color: var(--cb-ert);
+}
+
+.car-booking-page .cb-note-input {
+  margin-top: 8px;
+}
+
+.car-booking-page .cb-fuel {
+  display: flex;
+  gap: 8px;
+}
+
+.car-booking-page .cb-fuel--refuel {
+  max-width: 320px;
+}
+
+.car-booking-page .cb-fuel label {
+  flex: 1;
+  margin: 0;
+  padding: 10px 4px;
+  border: 1px solid var(--cb-bd);
+  border-radius: 12px;
+  background: var(--cb-card);
+  color: var(--cb-tx);
+  font-size: 13px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.car-booking-page .cb-fuel label:has(input:checked) {
+  border-color: var(--cb-pr);
+  background: var(--cb-pl);
+  color: var(--cb-pr);
+  font-weight: 700;
+}
+
+/* trip steps, data grid, condition grid */
+.car-booking-page .cb-stp {
+  display: flex;
+  margin: 10px 0 14px;
+  font-size: 11px;
+}
+
+.car-booking-page .cb-stp > div {
+  position: relative;
+  flex: 1;
+  padding-top: 22px;
+  color: var(--cb-mu);
+  font-weight: 600;
+  text-align: center;
+}
+
+.car-booking-page .cb-stp > div::before {
+  content: '';
+  position: absolute;
+  top: 6px;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--cb-bd);
+}
+
+.car-booking-page .cb-stp > div::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  margin-left: -8px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--cb-bd);
+}
+
+.car-booking-page .cb-stp .cb-on {
+  color: var(--cb-tx);
+  font-weight: 700;
+}
+
+.car-booking-page .cb-stp .cb-on::before,
+.car-booking-page .cb-stp .cb-on::after {
+  background: var(--cb-pr);
+}
+
+.car-booking-page .cb-dg {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.car-booking-page .cb-dg > div {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--cb-bg);
+}
+
+.car-booking-page .cb-dg small {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--cb-mu);
+  font-size: 11px;
+}
+
+.car-booking-page .cb-dg b {
+  font-size: 14px;
+}
+
+.car-booking-page .cb-cg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.car-booking-page .cb-cg-item {
+  padding: 8px 10px;
+  border: 1px solid var(--cb-bd);
+  border-radius: 10px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.car-booking-page .cb-cg-item--bad {
+  border-color: var(--cb-ert);
+  background: var(--cb-er);
+}
+
+.car-booking-page .cb-cg-item small {
+  font-size: 11.5px;
+}
+
+.car-booking-page .cb-signed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--cb-bd);
+}
+
+.car-booking-page .cb-signature-img {
+  display: block;
+  max-width: 180px;
+  max-height: 54px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.car-booking-page .cb-signed-text {
+  margin: 0;
+}
+
+.car-booking-page .cb-sig,
+.car-booking-page .cb-sig-name {
+  font-family: 'Brush Script MT', 'Segoe Script', 'Noto Sans Thai', cursive;
+  font-style: italic;
+  font-size: 17px;
+  color: var(--cb-pr);
+}
+
+/* calendar */
+.car-booking-page .cb-sc {
+  overflow-x: auto;
+}
+
+.car-booking-page .cb-cal {
+  width: 100%;
+  min-width: 1150px;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+
+.car-booking-page .cb-cal th,
+.car-booking-page .cb-cal td {
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--cb-bd);
+  text-align: center;
+}
+
+.car-booking-page .cb-cal th {
+  min-width: 30px;
+  background: var(--cb-bg);
+  color: var(--cb-tx);
+  font-weight: 600;
+}
+
+.car-booking-page .cb-cal th.cb-cal-l {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 100px;
+  padding: 0 10px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.car-booking-page .cb-cal .cb-cal-we {
+  color: var(--cb-ert);
+}
+
+.car-booking-page .cb-cal td.cb-cal-fr {
+  background: var(--cb-ok);
+}
+
+.car-booking-page .cb-cal td.cb-cal-bz {
+  color: #fff;
+  font-weight: 700;
+}
+
+.car-booking-page .cb-cal td.cb-cal-pd {
+  opacity: 0.6;
+  background-image: repeating-linear-gradient(45deg, transparent 0 4px, rgba(255, 255, 255, 0.5) 4px 8px);
+}
+
+.car-booking-page .cb-cal .cb-cal-td {
+  box-shadow: inset 0 0 0 2px var(--cb-pr);
+}
+
+.car-booking-page .cb-cal tr.cb-cal-sub td,
+.car-booking-page .cb-cal tr.cb-cal-sub th {
+  background: var(--cb-bg);
+  font-weight: 700;
+}
+
+.car-booking-page .cb-leg {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin: 12px 0;
+  color: var(--cb-mu);
+  font-size: 12px;
+}
+
+.car-booking-page .cb-dot {
+  display: inline-block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-right: 6px;
+  border-radius: 4px;
+  vertical-align: middle;
+}
+
+.car-booking-page .cb-dot--pdl {
+  background: var(--cb-mu);
+  opacity: 0.6;
+  background-image: repeating-linear-gradient(45deg, transparent 0 3px, rgba(255, 255, 255, 0.6) 3px 6px);
+}
+
+/* report */
+.car-booking-page .cb-fl {
+  display: grid;
+  grid-template-columns: 1.3fr 1.3fr 1fr 1fr;
+  gap: 14px;
+  margin-bottom: 14px;
+  align-items: end;
+}
+
+.car-booking-page .cb-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.car-booking-page .cb-tabs button {
+  padding: 8px 14px;
+  border: 1px solid var(--cb-bd);
+  border-radius: 12px;
+  background: var(--cb-card);
+  color: var(--cb-tx);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.car-booking-page .cb-tabs button.cb-on {
+  border-color: var(--cb-pr);
+  background: var(--cb-pr);
+  color: #fff;
+}
+
+.car-booking-page .cb-xb {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.car-booking-page .cb-xb button {
+  padding: 9px 16px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.car-booking-page .cb-xb button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.car-booking-page .cb-x1 {
+  border-color: var(--cb-okt) !important;
+  background: var(--cb-ok);
+  color: var(--cb-okt);
+}
+
+.car-booking-page .cb-x2 {
+  border-color: var(--cb-pr) !important;
+  background: var(--cb-pl);
+  color: var(--cb-pr);
+}
+
+.car-booking-page .cb-x3 {
+  border-color: var(--cb-ert) !important;
+  background: var(--cb-er);
+  color: var(--cb-ert);
+}
+
+.car-booking-page .cb-x4 {
+  border-color: var(--cb-bd) !important;
+  background: var(--cb-bg);
+  color: var(--cb-tx);
+}
+
+.car-booking-page .cb-paper {
+  padding: 18px;
+  border: 1px solid var(--cb-bd);
+  border-radius: 18px;
+  background: var(--cb-card);
+  color: var(--cb-tx);
+}
+
+.cb-paper--export {
+  --cb-bg: #eef0f6;
+  --cb-card: #ffffff;
+  --cb-tx: #1b1b2f;
+  --cb-mu: #6b6f85;
+  --cb-bd: #e4e6ef;
+  --cb-pr: #4f3be0;
+  --cb-pl: #ece9ff;
+  --cb-ok: #dff5e6;
+  --cb-okt: #1e7a3c;
+  --cb-wa: #fdf0c8;
+  --cb-wat: #8a6200;
+  --cb-er: #fde3e3;
+  --cb-ert: #b42318;
+  box-sizing: border-box;
+  border-radius: 0;
+  background: #ffffff !important;
+  color: var(--cb-tx) !important;
+}
+
+.car-booking-page .cb-pt {
+  font-size: 20px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.car-booking-page .cb-ps {
+  margin-bottom: 14px;
+  color: var(--cb-mu);
+  text-align: center;
+}
+
+.car-booking-page .cb-pi {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.car-booking-page .cb-doc-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 640px;
+  color: var(--cb-tx);
+  font-size: 12px;
+}
+
+.car-booking-page .cb-doc-table--main {
+  min-width: 1400px;
+}
+
+.car-booking-page .cb-doc-table td,
+.car-booking-page .cb-doc-table th {
+  padding: 7px 8px;
+  border: 1px solid var(--cb-mu);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.car-booking-page .cb-doc-table th {
+  background: var(--cb-bg);
+  color: var(--cb-tx);
+  font-weight: 700;
+}
+
+.car-booking-page .cb-doc-table .l {
+  text-align: left;
+}
+
+.car-booking-page .cb-doc-table .r {
+  font-weight: 700;
+  text-align: right;
+}
+
+.car-booking-page .cb-doc-table tr.cb-gh td {
+  background: var(--cb-pl);
+  color: var(--cb-pr);
+  font-weight: 700;
+  text-align: left;
+}
+
+.car-booking-page .cb-doc-table tr.cb-sub td {
+  background: var(--cb-bg);
+  font-weight: 700;
+}
+
+.car-booking-page .cb-doc-table tr.cb-gt td {
+  background: var(--cb-pl);
+  font-weight: 800;
+}
+
+.cb-paper--export .cb-pt {
+  font-size: 20px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.cb-paper--export .cb-ps {
+  margin-bottom: 14px;
+  color: var(--cb-mu);
+  text-align: center;
+}
+
+.cb-paper--export .cb-pi {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.cb-paper--export .cb-box {
+  margin-bottom: 14px;
+  padding: 14px;
+  border: 1px solid var(--cb-bd);
+  border-radius: 18px;
+}
+
+.cb-paper--export .cb-box p {
+  color: var(--cb-mu);
+}
+
+.cb-paper--export .cb-dg {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.cb-paper--export .cb-dg > div {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--cb-bg);
+}
+
+.cb-paper--export .cb-dg small {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--cb-mu);
+  font-size: 11px;
+}
+
+.cb-paper--export .cb-hint {
+  color: var(--cb-mu);
+}
+
+.cb-paper--export .cb-badge {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.cb-paper--export .cb-badge--o {
+  background: var(--cb-ok);
+  color: var(--cb-okt);
+}
+
+.cb-paper--export .cb-badge--e {
+  background: var(--cb-er);
+  color: var(--cb-ert);
+}
+
+.cb-paper--export .cb-sig {
+  font-family: 'Brush Script MT', 'Segoe Script', 'Noto Sans Thai', cursive;
+  font-style: italic;
+  font-size: 17px;
+  color: var(--cb-pr);
+}
+
+.cb-paper--export .cb-doc-table {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--cb-tx);
+  font-size: 12px;
+}
+
+.cb-paper--export .cb-doc-table td,
+.cb-paper--export .cb-doc-table th {
+  padding: 7px 8px;
+  border: 1px solid var(--cb-mu);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.cb-paper--export .cb-doc-table th {
+  background: var(--cb-bg);
+  color: var(--cb-tx);
+  font-weight: 700;
+}
+
+.cb-paper--export .cb-doc-table .l {
+  text-align: left;
+}
+
+.cb-paper--export .cb-doc-table .r {
+  font-weight: 700;
+  text-align: right;
+}
+
+.cb-paper--export .cb-doc-table tr.cb-gh td {
+  background: var(--cb-pl);
+  color: var(--cb-pr);
+  font-weight: 700;
+  text-align: left;
+}
+
+.cb-paper--export .cb-doc-table tr.cb-sub td {
+  background: var(--cb-bg);
+  font-weight: 700;
+}
+
+.cb-paper--export .cb-doc-table tr.cb-gt td {
+  background: var(--cb-pl);
+  font-weight: 800;
+}
+
+@media (max-width: 760px) {
+  .car-booking-page .cb-grid,
+  .car-booking-page .cb-fl,
+  .car-booking-page .cb-ckg,
+  .car-booking-page .cb-cg {
+    grid-template-columns: 1fr;
+  }
+
+  .car-booking-page .cb-md {
+    padding: 16px;
+  }
+}
