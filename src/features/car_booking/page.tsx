@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { Translations } from '../../locales'
 import type { PageKey } from '../../services/routes/pageTypes'
 import { useAuth } from '../auth/hooks/use-auth'
-import { canViewModule } from '../auth/permissions'
+import { canViewModule, hasPermission } from '../auth/permissions'
 import ProjectDetailModal from './components/project-detail-modal'
 import ProjectFormModal from './components/project-form-modal'
 import TeamModal from './components/team-modal'
@@ -65,6 +65,7 @@ export default function CarBookingPage({
   const isSystemAdmin = Boolean(user?.isSystemAdmin)
   const canHr = Boolean(user && canViewModule(user, 'car_booking_hr_check'))
   const canManageVehicles = Boolean(user && canViewModule(user, 'car_booking_vehicles'))
+  const canOpenProject = Boolean(user && (user.isSystemAdmin || hasPermission(user, 'เปิดโครงการจองรถ')))
 
   const [projects, setProjects] = useState<CarBookingProject[]>([])
   const [employees, setEmployees] = useState<CarBookingEmployee[]>([])
@@ -150,6 +151,7 @@ export default function CarBookingPage({
               userId={userId}
               isSystemAdmin={isSystemAdmin}
               canHr={canHr}
+              canOpenProject={canOpenProject}
               onOpenProjectForm={() => setModal({ type: 'project-form', projectId: null })}
               onOpenProjectDetail={(projectId) => setModal({ type: 'project-detail', projectId })}
               onOpenTeam={(projectId) => setModal({ type: 'team', projectId })}

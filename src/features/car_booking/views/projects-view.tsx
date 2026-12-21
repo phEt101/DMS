@@ -13,6 +13,7 @@ export default function ProjectsView({
   userId,
   isSystemAdmin,
   canHr,
+  canOpenProject,
   onOpenProjectForm,
   onOpenProjectDetail,
   onOpenTeam,
@@ -25,6 +26,7 @@ export default function ProjectsView({
   userId: number
   isSystemAdmin: boolean
   canHr: boolean
+  canOpenProject: boolean
   onOpenProjectForm: () => void
   onOpenProjectDetail: (projectId: number) => void
   onOpenTeam: (projectId: number) => void
@@ -36,7 +38,9 @@ export default function ProjectsView({
   return (
     <div>
       <div className="cb-bar" style={{ margin: '0 0 14px', justifyContent: 'flex-start' }}>
-        <button type="button" className="cb-btn" onClick={onOpenProjectForm}>＋ เปิดโครงการ</button>
+        {canOpenProject ? (
+          <button type="button" className="cb-btn" onClick={onOpenProjectForm}>＋ เปิดโครงการ</button>
+        ) : null}
         <button type="button" className="cb-btn cb-btn--ghost" onClick={onNavigateReport}>ดูรายงาน</button>
       </div>
       {projects.length ? (

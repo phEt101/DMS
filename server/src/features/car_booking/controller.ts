@@ -18,6 +18,11 @@ const bangkokToday = () =>
 const hasModule = (req: Request, moduleName: string) =>
   Boolean(req.user && (req.user.isSystemAdmin || req.user.departmentModules.includes(moduleName)))
 
+const OPEN_PROJECT_PERMISSION = 'เปิดโครงการจองรถ'
+
+const canOpenProject = (req: Request) =>
+  Boolean(req.user && (req.user.isSystemAdmin || req.user.permissions.some((permission) => permission.name === OPEN_PROJECT_PERMISSION)))
+
 const asText = (value: unknown) => (typeof value === 'string' ? value.trim() : '')
 
 function parseId(value: unknown, label = 'รหัส'): number {
@@ -193,6 +198,7 @@ export async function listProjects(req: Request, res: Response) {
 
 export async function createProject(req: Request, res: Response) {
   const user = req.user!
+  if (!canOpenProject(req)) throw httpError(403, 'คุณไม่มีสิทธิ์เปิดโครงการจองรถ')
   const companyId = user.company.id
   const input = await parseProjectInput(req.body)
   await assertVehiclesInCompany(companyId, input.vehicleIds)
