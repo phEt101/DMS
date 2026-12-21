@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { useToast } from '../../../components/toast-provider'
 import { shortDate } from '../constants'
-import { addVehicle } from '../services/car-booking.service'
+import { addVehicle, deleteVehicle, setVehicleActive } from '../services/car-booking.service'
 import type { CarBookingVehicleStatus } from '../types'
+import CarSvg from '../components/car-svg'
 
 export default function VehiclesView({
   vehicles,
@@ -37,13 +38,51 @@ export default function VehiclesView({
     }
   }
 
+  const handleToggle = async (vehicle: CarBookingVehicleStatus) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      await setVehicleActive(vehicle.id, !vehicle.isActive)
+      await refresh()
+      showToast(vehicle.isActive ? 'ปิดใช้งานรถแล้ว' : 'เปิดใช้งานรถแล้ว', 'success')
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'เปลี่ยนสถานะรถไม่สำเร็จ', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleDelete = async (vehicle: CarBookingVehicleStatus) => {
+    if (busy) return
+    if (!window.confirm(`ลบรถ ${vehicle.licensePlate} ใช่หรือไม่`)) return
+    setBusy(true)
+    try {
+      await deleteVehicle(vehicle.id)
+      await refresh()
+      showToast('ลบรถแล้ว', 'success')
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'ลบรถไม่สำเร็จ', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const activeCount = vehicles.filter((vehicle) => vehicle.isActive).length
+  const freeTodayCount = vehicles.filter((vehicle) => vehicle.isActive && !vehicle.today).length
+
   return (
     <div>
+      <div className="cb-vehicle-summary" aria-label="สรุปข้อมูลรถ">
+        <div><b>{vehicles.length}</b><small>รถทั้งหมด</small></div>
+        <div><b>{activeCount}</b><small>เปิดใช้งาน</small></div>
+        <div><b>{freeTodayCount}</b><small>ว่างวันนี้</small></div>
+        <div><b>{vehicles.length - activeCount}</b><small>ปิดใช้งาน</small></div>
+      </div>
       {canManage ? (
-        <div className="cb-bar" style={{ margin: '0 0 14px', justifyContent: 'flex-start' }}>
+        <div className="cb-vehicle-add">
           <input
             placeholder="ทะเบียนรถ เช่น 3ฒห 1046"
-            style={{ maxWidth: 240 }}
+            aria-label="ทะเบียนรถ"
             value={plate}
             onChange={(event) => setPlate(event.target.value)}
             onKeyDown={(event) => { if (event.key === 'Enter') void handleAdd() }}
@@ -53,45 +92,55 @@ export default function VehiclesView({
           </button>
         </div>
       ) : null}
-      <div className="cb-sc">
-        <table className="cb-doc-table" style={{ minWidth: 560 }}>
-          <thead>
-            <tr>
-              <th>ทะเบียน</th>
-              <th>ประเภท</th>
-              <th>สถานะวันนี้</th>
-              <th>คิวถัดไป</th>
-            </tr>
-          </thead>
-          <tbody>
-            {vehicles.map((vehicle) => (
-              <tr key={vehicle.id}>
-                <td>{vehicle.licensePlate}</td>
-                <td>{vehicle.vehicleType}</td>
-                <td>
-                  {vehicle.today ? (
-                    <span className="cb-badge cb-badge--e">
-                      ถูกใช้ · {vehicle.today.projectName} ถึง {shortDate(vehicle.today.until)}
-                    </span>
-                  ) : (
-                    <span className="cb-badge cb-badge--o">ว่าง</span>
-                  )}
-                </td>
-                <td>
-                  {vehicle.next
-                    ? `${vehicle.next.projectName} · ${shortDate(vehicle.next.startDate)}–${shortDate(vehicle.next.endDate)}`
-                    : '-'}
-                </td>
-              </tr>
-            ))}
-            {!vehicles.length ? (
-              <tr>
-                <td colSpan={4} style={{ color: 'var(--cb-mu)' }}>ยังไม่มีรถในระบบ</td>
-              </tr>
-            ) : null}
-          </tbody>
-        </table>
-      </div>
+      {vehicles.length ? (
+        <div className="cb-vehicle-grid">
+          {vehicles.map((vehicle) => (
+            <article className={`cb-vehicle-card${vehicle.isActive ? '' : ' cb-vehicle-card--inactive'}`} key={vehicle.id}>
+              <div className="cb-vehicle-top">
+                {!vehicle.isActive ? (
+                  <span className="cb-badge cb-badge--inactive">ปิดใช้งาน</span>
+                ) : vehicle.today ? (
+                  <span className="cb-badge cb-badge--e">ถูกใช้ถึง {shortDate(vehicle.today.until)}</span>
+                ) : (
+                  <span className="cb-badge cb-badge--o">ว่างวันนี้</span>
+                )}
+                <label className="cb-switch">
+                  <input
+                    type="checkbox"
+                    checked={vehicle.isActive}
+                    disabled={!canManage || busy}
+                    aria-label={`${vehicle.isActive ? 'ปิด' : 'เปิด'}ใช้งานรถ ${vehicle.licensePlate}`}
+                    onChange={() => { void handleToggle(vehicle) }}
+                  />
+                  <span />
+                </label>
+              </div>
+              <CarSvg plate={vehicle.licensePlate} />
+              <h3>{vehicle.licensePlate}</h3>
+              <small className="cb-vehicle-type">{vehicle.vehicleType}</small>
+              <div className="cb-vehicle-queue">
+                {vehicle.today
+                  ? `กำลังใช้: ${vehicle.today.projectName}`
+                  : vehicle.next
+                    ? `คิวถัดไป: ${vehicle.next.projectName} (${shortDate(vehicle.next.startDate)}–${shortDate(vehicle.next.endDate)})`
+                    : 'ไม่มีคิวล่วงหน้า'}
+              </div>
+              {canManage ? (
+                <button
+                  type="button"
+                  className="cb-btn cb-btn--ghost cb-btn--sm cb-vehicle-delete"
+                  onClick={() => { void handleDelete(vehicle) }}
+                  disabled={busy}
+                >
+                  ลบรถ
+                </button>
+              ) : null}
+            </article>
+          ))}
+        </div>
+      ) : (
+        <div className="cb-box cb-vehicle-empty">ยังไม่มีรถในระบบ</div>
+      )}
     </div>
   )
 }

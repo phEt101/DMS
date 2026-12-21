@@ -78,6 +78,7 @@ export type CarBookingVehicle = {
   id: number
   licensePlate: string
   vehicleType: string
+  isActive: boolean
 }
 
 export type CarBookingVehicleStatus = CarBookingVehicle & {

@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS car_booking_vehicles (
   company_id BIGINT UNSIGNED NOT NULL,
   license_plate VARCHAR(30) NOT NULL,
   vehicle_type VARCHAR(50) NOT NULL DEFAULT 'รถยนต์',
+  is_active TINYINT(1) NOT NULL DEFAULT 1 COMMENT '1=ใช้งาน, 0=ปิดใช้งาน (รถที่ปิดใช้งานยังคงอยู่ในประวัติโครงการเดิม)',
   created_by BIGINT UNSIGNED NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY car_booking_vehicles_company_plate_unique (company_id, license_plate),

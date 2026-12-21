@@ -17,6 +17,8 @@ carBookingRouter.post('/projects/:projectId/vehicles/:projectVehicleId/hr/approv
 carBookingRouter.post('/projects/:projectId/vehicles/:projectVehicleId/hr/send-back', asyncHandler(controller.hrSendBack))
 carBookingRouter.get('/vehicles', asyncHandler(controller.listVehicles))
 carBookingRouter.post('/vehicles', asyncHandler(controller.addVehicle))
+carBookingRouter.patch('/vehicles/:vehicleId', asyncHandler(controller.setVehicleActive))
+carBookingRouter.delete('/vehicles/:vehicleId', asyncHandler(controller.deleteVehicle))
 carBookingRouter.get('/calendar', asyncHandler(controller.getCalendar))
 carBookingRouter.get('/badges', asyncHandler(controller.getBadges))
 carBookingRouter.get('/signatures/:signatureId', asyncHandler(controller.getSignature))

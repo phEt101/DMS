@@ -178,11 +178,12 @@ async function parseProjectInput(body: any) {
 
 async function assertVehiclesInCompany(companyId: number, vehicleIds: number[]) {
   const [rows] = await db.query<RowDataPacket[]>(
-    `SELECT id FROM car_booking_vehicles
+    `SELECT id, is_active AS isActive FROM car_booking_vehicles
       WHERE company_id = ? AND id IN (${vehicleIds.map(() => '?').join(',')})`,
     [companyId, ...vehicleIds],
   )
   if (rows.length !== vehicleIds.length) throw httpError(400, 'ไม่พบรถที่เลือกในบริษัทนี้')
+  if (rows.some((row) => Number(row.isActive) !== 1)) throw httpError(400, 'มีรถที่ถูกปิดใช้งาน เลือกไม่ได้')
 }
 
 export async function listEmployees(req: Request, res: Response) {
@@ -621,6 +622,37 @@ export async function addVehicle(req: Request, res: Response) {
     if ((error as { code?: string }).code === 'ER_DUP_ENTRY') throw httpError(400, 'มีทะเบียนนี้แล้ว')
     throw error
   }
+}
+
+export async function setVehicleActive(req: Request, res: Response) {
+  const user = req.user!
+  if (!hasModule(req, 'car_booking_vehicles')) throw httpError(403, 'ไม่มีสิทธิ์จัดการข้อมูลรถ')
+  const vehicleId = parseId(req.params.vehicleId, 'รหัสรถ')
+  const isActive = req.body?.isActive
+  if (typeof isActive !== 'boolean') throw httpError(400, 'ระบุสถานะการใช้งานของรถ')
+  const [result] = await db.execute<ResultSetHeader>(
+    `UPDATE car_booking_vehicles SET is_active = ? WHERE id = ? AND company_id = ?`,
+    [isActive ? 1 : 0, vehicleId, user.company.id],
+  )
+  if (!result.affectedRows) throw httpError(404, 'ไม่พบรถคันนี้')
+  res.json({ data: { id: vehicleId, isActive } })
+}
+
+export async function deleteVehicle(req: Request, res: Response) {
+  const user = req.user!
+  if (!hasModule(req, 'car_booking_vehicles')) throw httpError(403, 'ไม่มีสิทธิ์จัดการข้อมูลรถ')
+  const vehicleId = parseId(req.params.vehicleId, 'รหัสรถ')
+  const [used] = await db.query<RowDataPacket[]>(
+    `SELECT 1 FROM car_booking_project_vehicles WHERE vehicle_id = ? LIMIT 1`,
+    [vehicleId],
+  )
+  if (used.length) throw httpError(400, 'รถคันนี้ถูกใช้ในโครงการแล้ว ลบไม่ได้ ให้ปิดใช้งานแทน')
+  const [result] = await db.execute<ResultSetHeader>(
+    `DELETE FROM car_booking_vehicles WHERE id = ? AND company_id = ?`,
+    [vehicleId, user.company.id],
+  )
+  if (!result.affectedRows) throw httpError(404, 'ไม่พบรถคันนี้')
+  res.json({ data: { id: vehicleId } })
 }
 
 export async function getCalendar(req: Request, res: Response) {

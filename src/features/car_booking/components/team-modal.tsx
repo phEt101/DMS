@@ -117,7 +117,7 @@ export default function TeamModal({
                   const person = personOf(userId)
                   return (
                     <span className="cb-chip" key={userId}>
-                      <CbAvatar name={person.name} small />
+                      <CbAvatar userId={userId} name={person.name} small />
                       <span>{person.name} {person.code ? <small>{person.code}</small> : null}</span>
                       {!locked ? (
                         <button
@@ -154,7 +154,7 @@ export default function TeamModal({
                         aria-selected={false}
                         onMouseDown={(event) => { event.preventDefault(); addUser(pv.id, employee.id) }}
                       >
-                        <CbAvatar name={employee.name} />
+                        <CbAvatar userId={employee.id} name={employee.name} />
                         <span>
                           <b>{employee.name}</b>
                           <br />

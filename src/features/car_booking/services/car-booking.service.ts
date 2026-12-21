@@ -24,7 +24,7 @@ async function getData<T>(path: string): Promise<T> {
   return payload?.data as T
 }
 
-async function mutateData<T>(path: string, method: 'POST' | 'PUT', body?: unknown): Promise<T> {
+async function mutateData<T>(path: string, method: 'POST' | 'PUT' | 'PATCH', body?: unknown): Promise<T> {
   const payload = await request(`${BASE}${path}`, {
     method,
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -83,6 +83,16 @@ export function fetchVehicles(): Promise<CarBookingVehicleStatus[]> {
 
 export function addVehicle(licensePlate: string, vehicleType = 'รถยนต์'): Promise<CarBookingVehicle> {
   return mutateData<CarBookingVehicle>('/vehicles', 'POST', { licensePlate, vehicleType })
+}
+
+export function setVehicleActive(vehicleId: number, isActive: boolean): Promise<{ id: number; isActive: boolean }> {
+  return mutateData<{ id: number; isActive: boolean }>(`/vehicles/${vehicleId}`, 'PATCH', { isActive })
+}
+
+export async function deleteVehicle(vehicleId: number): Promise<{ id: number }> {
+  const payload = await request(`${BASE}/vehicles/${vehicleId}`, { method: 'DELETE' })
+  notifyChanged()
+  return payload?.data as { id: number }
 }
 
 export function fetchCalendar(): Promise<CarBookingCalendarData> {

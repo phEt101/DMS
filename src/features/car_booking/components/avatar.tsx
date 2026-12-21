@@ -1,22 +1,32 @@
-const AVATAR_COLORS = ['#4f3be0', '#0e8a6c', '#b45309', '#be185d', '#1d4ed8', '#7c3aed', '#0e7490', '#b42318']
+import { useEffect, useState } from 'react'
+import { apiUrl } from '../../../services/api'
 
-function colorFor(name: string): string {
-  let hash = 0
-  for (let index = 0; index < name.length; index += 1) {
-    hash = (hash * 31 + name.charCodeAt(index)) | 0
+// รูปโปรไฟล์จริงจาก /avatars/user/<id> — ถ้าไม่มีรูป (โหลดไม่สำเร็จ/ไม่เคยตั้ง) แสดงตัวอักษรแรกของชื่อแทน
+export default function CbAvatar({
+  userId,
+  name,
+  small = false,
+}: {
+  userId: number
+  name: string
+  small?: boolean
+}) {
+  const [failed, setFailed] = useState(false)
+  useEffect(() => setFailed(false), [userId])
+  const fallback = name.trim().charAt(0) || '?'
+  if (failed) {
+    return (
+      <span className={`cb-av cb-av--text${small ? ' cb-av--sm' : ''}`} aria-hidden="true">
+        {fallback}
+      </span>
+    )
   }
-  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length] ?? AVATAR_COLORS[0]
-}
-
-export default function CbAvatar({ name, small = false }: { name: string; small?: boolean }) {
-  const color = colorFor(name)
   return (
-    <span
-      className={`cb-av${small ? ' cb-av--sm' : ''}`}
-      style={{ backgroundColor: `${color}26`, borderColor: color, color }}
-      aria-hidden="true"
-    >
-      {name.trim().charAt(0) || '?'}
-    </span>
+    <img
+      className={`cb-av cb-av--img${small ? ' cb-av--sm' : ''}`}
+      src={apiUrl(`/avatars/user/${userId}`)}
+      alt={name}
+      onError={() => setFailed(true)}
+    />
   )
 }

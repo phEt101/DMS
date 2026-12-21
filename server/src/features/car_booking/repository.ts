@@ -278,7 +278,7 @@ export async function listProjects(
 
 export async function listVehicles(companyId: number): Promise<CarBookingVehicle[]> {
   const [rows] = await db.query<RowDataPacket[]>(
-    `SELECT id, license_plate AS licensePlate, vehicle_type AS vehicleType
+    `SELECT id, license_plate AS licensePlate, vehicle_type AS vehicleType, is_active AS isActive
        FROM car_booking_vehicles
       WHERE company_id = ?
       ORDER BY license_plate`,
@@ -288,6 +288,7 @@ export async function listVehicles(companyId: number): Promise<CarBookingVehicle
     id: Number(row.id),
     licensePlate: String(row.licensePlate),
     vehicleType: String(row.vehicleType),
+    isActive: Number(row.isActive) === 1,
   }))
 }
 

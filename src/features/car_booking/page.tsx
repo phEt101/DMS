@@ -26,6 +26,7 @@ import HrView from './views/hr-view'
 import ProjectsView from './views/projects-view'
 import ReportView from './views/report-view'
 import VehiclesView from './views/vehicles-view'
+import '../doc/documents.css'
 import './style.css'
 
 export type CarBookingMode = 'projects' | 'calendar' | 'hr-check' | 'report' | 'vehicles'
@@ -40,7 +41,7 @@ type ModalState =
 
 const PAGE_META: Record<CarBookingMode, { title: string; subtitle: string }> = {
   projects: {
-    title: 'โครงการของฉัน',
+    title: 'โครงการจองรถ',
     subtitle: 'ผู้เปิดโครงการเปิดโครงการ → ผู้รับผิดชอบเลือกผู้ใช้รถแต่ละคัน → กรอกก่อนเดินทาง → HR ตรวจ → คืนรถ → HR รับกุญแจและอนุมัติ',
   },
   calendar: { title: 'ปฏิทินรถ', subtitle: 'ดูว่ารถคันไหนว่างหรือถูกใช้วันไหน' },
@@ -53,7 +54,7 @@ export default function CarBookingPage({
   translations: _translations,
   language: _language,
   mode,
-  onNavigate,
+  onNavigate: _onNavigate,
 }: {
   translations: Translations
   language?: 'th' | 'en'
@@ -139,13 +140,22 @@ export default function CarBookingPage({
   const companyName = user?.company?.name || 'บริษัท บอสเวลล์ คอนเนคชั่น กรุป จำกัด'
 
   return (
-    <section className="feature-page feature-page--wide car-booking-page">
+    <section className="feature-page feature-page--wide documents-page car-booking-page">
       <p className="feature-kicker">จองรถ</p>
       <div className="documents-heading">
         <div>
           <h1>{meta.title}</h1>
           <span>{meta.subtitle}</span>
         </div>
+        {mode === 'projects' && canOpenProject ? (
+          <button
+            type="button"
+            className="documents-primary"
+            onClick={() => setModal({ type: 'project-form', projectId: null })}
+          >
+            ＋ เปิดโครงการ
+          </button>
+        ) : null}
       </div>
 
       {loading ? (
@@ -169,14 +179,11 @@ export default function CarBookingPage({
               userId={userId}
               isSystemAdmin={isSystemAdmin}
               canHr={canHr}
-              canOpenProject={canOpenProject}
-              onOpenProjectForm={() => setModal({ type: 'project-form', projectId: null })}
               onOpenProjectDetail={(projectId) => setModal({ type: 'project-detail', projectId })}
               onOpenTeam={(projectId) => setModal({ type: 'team', projectId })}
               onOpenProjectFormFor={(projectId) => setModal({ type: 'project-form', projectId })}
               onFillTrip={(projectId, projectVehicleId, kind) => setModal({ type: 'trip-form', projectId, projectVehicleId, kind })}
               onReview={(projectId, projectVehicleId) => setModal({ type: 'review', projectId, projectVehicleId })}
-              onNavigateReport={() => onNavigate?.('car-booking-report')}
             />
           ) : null}
           {mode === 'calendar' ? (
