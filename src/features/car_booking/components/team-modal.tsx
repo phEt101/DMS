@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { useToast } from '../../../components/toast-provider'
+import { useAuth } from '../../auth/hooks/use-auth'
 import { CREW_MAX, projectCarsText, shortDate } from '../constants'
 import { updateCrew } from '../services/car-booking.service'
 import type { CarBookingEmployee, CarBookingProject } from '../types'
 import CbAvatar from './avatar'
 import CbModal from './modal'
+import EmployeeCombo from './employee-combo'
 
 type Person = { id: number; name: string; code: string }
 
@@ -20,6 +22,8 @@ export default function TeamModal({
   onClose: () => void
 }) {
   const { showToast } = useToast()
+  const { user } = useAuth()
+  const defaultDepartment = user?.department ?? ''
   const [assignments, setAssignments] = useState<Record<number, number[]>>(() => {
     const map: Record<number, number[]> = {}
     project.vehicles.forEach((pv) => { map[pv.id] = pv.crew.map((member) => member.userId) })
@@ -30,7 +34,6 @@ export default function TeamModal({
     }
     return map
   })
-  const [queries, setQueries] = useState<Record<number, string>>({})
   const [busy, setBusy] = useState(false)
 
   const personOf = (userId: number): Person => {
@@ -53,7 +56,6 @@ export default function TeamModal({
     if (list.length >= CREW_MAX) { showToast(`เลือกได้สูงสุด ${CREW_MAX} คน`, 'error'); return }
     if (list.includes(userId)) return
     setAssignments((previous) => ({ ...previous, [projectVehicleId]: [...list, userId] }))
-    setQueries((previous) => ({ ...previous, [projectVehicleId]: '' }))
   }
 
   const removeUser = (projectVehicleId: number, index: number) => {
@@ -100,12 +102,6 @@ export default function TeamModal({
         {project.vehicles.map((pv) => {
           const list = assignments[pv.id] ?? []
           const locked = pv.status !== 'new'
-          const query = (queries[pv.id] ?? '').trim().toLowerCase()
-          const candidates = locked ? [] : employees.filter((employee) => (
-            !list.includes(employee.id)
-            && !project.vehicles.some((other) => other.id !== pv.id && (assignments[other.id] ?? []).includes(employee.id))
-            && `${employee.name} ${employee.employeeCode ?? ''} ${employee.department ?? ''}`.toLowerCase().includes(query)
-          ))
           return (
             <div className="cb-full" key={pv.id}>
               <div className="cb-label">
@@ -135,35 +131,18 @@ export default function TeamModal({
               {locked ? (
                 <p className="cb-hint">รถคันนี้เริ่มกรอกข้อมูลใช้รถแล้ว แก้รายชื่อไม่ได้</p>
               ) : (
-                <div className="cb-combo">
-                  <input
-                    autoComplete="off"
-                    aria-label={`ค้นหาผู้ใช้รถ ${pv.licensePlate}`}
-                    placeholder="พิมพ์ค้นหาชื่อ รหัส หรือแผนก"
-                    value={queries[pv.id] ?? ''}
-                    onChange={(event) => setQueries((previous) => ({ ...previous, [pv.id]: event.target.value }))}
-                  />
-                  <div className="cb-dd" role="listbox">
-                    {list.length >= CREW_MAX ? (
-                      <div className="cb-dd-empty">เลือกครบ {CREW_MAX} คนแล้ว</div>
-                    ) : candidates.length ? candidates.map((employee) => (
-                      <div
-                        key={employee.id}
-                        className="cb-dd-item"
-                        role="option"
-                        aria-selected={false}
-                        onMouseDown={(event) => { event.preventDefault(); addUser(pv.id, employee.id) }}
-                      >
-                        <CbAvatar userId={employee.id} name={employee.name} />
-                        <span>
-                          <b>{employee.name}</b>
-                          <br />
-                          <small>{[employee.employeeCode, employee.department].filter(Boolean).join(' · ') || '-'}</small>
-                        </span>
-                      </div>
-                    )) : <div className="cb-dd-empty">ไม่พบรายชื่อ</div>}
-                  </div>
-                </div>
+                <EmployeeCombo
+                  employees={employees.filter((employee) => (
+                    !list.includes(employee.id)
+                    && !project.vehicles.some((other) => other.id !== pv.id && (assignments[other.id] ?? []).includes(employee.id))
+                  ))}
+                  disabled={locked}
+                  maxed={list.length >= CREW_MAX}
+                  defaultDepartment={defaultDepartment}
+                  ariaLabel={`ค้นหาผู้ใช้รถ ${pv.licensePlate}`}
+                  emptyText="ไม่พบรายชื่อ"
+                  onPick={(employee) => addUser(pv.id, employee.id)}
+                />
               )}
             </div>
           )

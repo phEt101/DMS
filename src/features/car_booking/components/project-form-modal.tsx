@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useAuth } from '../../auth/hooks/use-auth'
 import { useToast } from '../../../components/toast-provider'
 import {
   PROJECT_STATUS_META,
@@ -14,6 +15,7 @@ import type {
 } from '../types'
 import CarSvg from './car-svg'
 import CbModal from './modal'
+import EmployeeCombo from './employee-combo'
 
 export default function ProjectFormModal({
   project,
@@ -31,6 +33,7 @@ export default function ProjectFormModal({
   onClose: () => void
 }) {
   const { showToast } = useToast()
+  const { user } = useAuth()
   const today = bangkokToday()
   const [name, setName] = useState(project?.name ?? '')
   const [soNumber, setSoNumber] = useState(project?.soNumber ?? '')
@@ -38,11 +41,16 @@ export default function ProjectFormModal({
   const [endDate, setEndDate] = useState(project?.endDate ?? today)
   const [selected, setSelected] = useState<number[]>(() => project?.vehicles.map((pv) => pv.vehicleId) ?? [])
   const [responsibleUserId, setResponsibleUserId] = useState(project ? String(project.responsibleUserId) : '')
+  // ค่าเริ่มต้นตัวกรองแผนก = แผนกของผู้ใช้ที่ล็อกอินอยู่ (เปลี่ยนได้ทีหลัง)
+  const defaultDepartment = user?.department ?? ''
   const [cancelArmed, setCancelArmed] = useState(false)
   const [busy, setBusy] = useState(false)
 
   const editingProjectId = project?.id ?? null
   const rangeValid = Boolean(startDate && endDate && endDate >= startDate)
+
+  const responsibleSelected = employees.find((employee) => String(employee.id) === responsibleUserId) ?? null
+  const pickResponsible = (employee: CarBookingEmployee) => setResponsibleUserId(String(employee.id))
 
   const conflictFor = (vehicleId: number, rangeStart = startDate, rangeEnd = endDate) => {
     if (!rangeStart || !rangeEnd || rangeEnd < rangeStart) return null
@@ -217,16 +225,33 @@ export default function ProjectFormModal({
         </div>
         <div className="cb-full">
           <label>ผู้รับผิดชอบโครงการ (เลือก 1 คน) <em>*</em></label>
-          <select value={responsibleUserId} onChange={(event) => setResponsibleUserId(event.target.value)}>
-            <option value="">เลือกผู้รับผิดชอบ</option>
-            {employees.map((employee) => (
-              <option key={employee.id} value={employee.id}>
-                {employee.name}{employee.department ? ` · ${employee.department}` : ''}
-              </option>
-            ))}
-          </select>
+          {responsibleSelected ? (
+            <p className="cb-hint cb-mb" style={{ margin: '4px 0' }}>
+              เลือกไว้: <b>{responsibleSelected.name}</b>
+              {responsibleSelected.department ? ` · ${responsibleSelected.department}` : ''}
+              {' '}
+              <button
+                type="button"
+                className="cb-btn cb-btn--sm cb-btn--ghost"
+                onClick={() => setResponsibleUserId('')}
+              >
+                เปลี่ยน
+              </button>
+            </p>
+          ) : null}
+          {!responsibleSelected ? (
+            <EmployeeCombo
+              employees={employees}
+              defaultDepartment={defaultDepartment}
+              ariaLabel="ค้นหาผู้รับผิดชอบโครงการ"
+              emptyText="ไม่พบผู้รับผิดชอบตามเงื่อนไข"
+              onPick={pickResponsible}
+            />
+          ) : null}
           <small className="cb-hint">
-            ผู้รับผิดชอบจะเป็นคนเลือกว่ารถแต่ละคันมีใครไปบ้าง (สูงสุด 5 คนต่อคัน) แล้วบันทึกได้ทันที
+            {responsibleSelected
+              ? 'ผู้รับผิดชอบจะเป็นคนเลือกว่ารถแต่ละคันมีใครไปบ้าง (สูงสุด 5 คนต่อคัน) แล้วบันทึกได้ทันที'
+              : `พิมพ์ค้นหาแล้วคลิกชื่อเพื่อเลือก${defaultDepartment ? ' — กรองแผนกของคุณไว้ให้ก่อน เปลี่ยนได้ที่ช่องแผนก' : ''}`}
           </small>
         </div>
       </div>

@@ -813,6 +813,23 @@
   position: relative;
 }
 
+/* แถวช่องค้นหา + ตัวกรองแผนกของ employee-combo — ให้ input กว้างยืดหยุ่น ส่วน select พอดีกับเนื้อหา */
+.car-booking-page .cb-combo-row {
+  display: flex;
+  gap: 8px;
+}
+
+.car-booking-page .cb-combo-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.car-booking-page .cb-combo-row select {
+  flex: 0 0 auto;
+  width: auto;
+  max-width: 220px;
+}
+
 .car-booking-page .cb-dd {
   display: none;
   position: absolute;
