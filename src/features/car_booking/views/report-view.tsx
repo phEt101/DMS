@@ -18,6 +18,8 @@ import {
   printReport,
 } from '../report-export'
 import type { CarBookingProject } from '../types'
+import { signatureUrl } from '../services/car-booking.service'
+import CbAvatar from '../components/avatar'
 
 function FuelSummary({ model }: { model: ReportModel }) {
   const { totals: T, rt } = model
@@ -246,7 +248,15 @@ export default function ReportView({
                           )}
                         </td>
                         <td>
-                          <span className="cb-sig">{row.hrName}</span>
+                          {row.hrSignatureId ? (
+                            <img
+                              className="cb-signature-img cb-signature-img--sm"
+                              src={signatureUrl(row.hrSignatureId)}
+                              alt={`ลายเซ็น ${row.hrName}`}
+                            />
+                          ) : null}
+                          {row.hrUserId ? <CbAvatar userId={row.hrUserId} name={row.hrName} small /> : null}{' '}
+                          <span>{row.hrName}</span>
                           <br />
                           <small>อนุมัติคืนรถ {shortDate(row.hrDate)}</small>
                         </td>

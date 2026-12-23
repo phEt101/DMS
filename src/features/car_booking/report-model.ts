@@ -33,6 +33,8 @@ export type ReportTripRow = {
   condition: string[]
   abnormal: boolean
   hrName: string
+  hrUserId: number | null
+  hrSignatureId: number | null
   hrDate: string
 }
 
@@ -141,6 +143,8 @@ export function buildReportModel(
         condition,
         abnormal: condition.length > 0,
         hrName: pv.returnCheckedByName ?? '-',
+        hrUserId: pv.returnCheckedBy,
+        hrSignatureId: pv.returnCheckedSignatureId,
         hrDate: pv.returnCheckedAt ?? '',
       }
     })

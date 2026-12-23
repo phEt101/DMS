@@ -18,6 +18,7 @@ import {
 } from '../services/car-booking.service'
 import type { CarBookingProject, CarBookingProjectVehicle } from '../types'
 import CbModal from './modal'
+import CbAvatar from './avatar'
 
 function CheckComparison({ checks, compare }: { checks: readonly string[]; compare?: readonly string[] }) {
   return (
@@ -50,11 +51,13 @@ function CheckComparison({ checks, compare }: { checks: readonly string[]; compa
 
 function SignatureBlock({
   signatureId,
+  signerUserId,
   signerName,
   signedAt,
   label,
 }: {
   signatureId: number | null
+  signerUserId: number | null
   signerName: string | null
   signedAt: string
   label: string
@@ -69,9 +72,9 @@ function SignatureBlock({
         />
       ) : null}
       <p className="cb-signed-text">
-        ✔ {label}: {label.includes('อนุมัติคืนรถ')
-          ? <span className="cb-sig-name">{signerName ?? '-'}</span>
-          : <b>{signerName ?? '-'}</b>} · {shortDate(signedAt)}
+        ✔ {label}:{' '}
+        {signerUserId ? <CbAvatar userId={signerUserId} name={signerName ?? '-'} small /> : null}{' '}
+        {signerName ?? '-'} · {shortDate(signedAt)}
       </p>
     </div>
   )
@@ -177,6 +180,7 @@ export default function TripReviewModal({
           {pv.preCheckedAt ? (
             <SignatureBlock
               signatureId={pv.preCheckedSignatureId}
+              signerUserId={pv.preCheckedBy}
               signerName={pv.preCheckedByName}
               signedAt={pv.preCheckedAt}
               label="HR ตรวจแล้ว"
@@ -199,6 +203,7 @@ export default function TripReviewModal({
           {pv.returnCheckedAt ? (
             <SignatureBlock
               signatureId={pv.returnCheckedSignatureId}
+              signerUserId={pv.returnCheckedBy}
               signerName={pv.returnCheckedByName}
               signedAt={pv.returnCheckedAt}
               label="HR รับรถและกุญแจ อนุมัติคืนรถ"

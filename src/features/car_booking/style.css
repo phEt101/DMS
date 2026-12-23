@@ -1086,10 +1086,25 @@
 
 .car-booking-page .cb-sig,
 .car-booking-page .cb-sig-name {
-  font-family: 'Brush Script MT', 'Segoe Script', 'Noto Sans Thai', cursive;
-  font-style: italic;
-  font-size: 17px;
-  color: var(--cb-pr);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--cb-tx);
+}
+
+.car-booking-page .cb-signed-text .cb-av--sm {
+  vertical-align: middle;
+  margin-right: 6px;
+}
+
+.car-booking-page td .cb-signature-img--sm {
+  max-width: 120px;
+  max-height: 40px;
+  margin-bottom: 4px;
+}
+
+.car-booking-page td .cb-av--sm {
+  vertical-align: middle;
+  margin-right: 6px;
 }
 
 /* calendar */
@@ -1437,10 +1452,8 @@
 }
 
 .cb-paper--export .cb-sig {
-  font-family: 'Brush Script MT', 'Segoe Script', 'Noto Sans Thai', cursive;
-  font-style: italic;
-  font-size: 17px;
-  color: var(--cb-pr);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .cb-paper--export .cb-doc-table {
