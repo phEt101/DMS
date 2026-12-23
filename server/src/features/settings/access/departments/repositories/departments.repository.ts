@@ -36,10 +36,12 @@ export async function findAll(companyId?: number) {
   const [rows] = await db.query<DepartmentRow[]>(
     `SELECT departments.id, departments.company_id AS companyId, companies.name AS company, departments.name,
             departments.is_active AS isActive,
-            COUNT(users.id) AS userCount
+            COUNT(cu.id) AS userCount
      FROM departments
      INNER JOIN companies ON companies.id = departments.company_id
-     LEFT JOIN users ON users.department_id = departments.id AND users.deleted_at IS NULL
+     LEFT JOIN company_users cu ON cu.department_id = departments.id AND cu.company_id = departments.company_id
+          AND cu.membership_status = 'active'
+     LEFT JOIN users ON users.id = cu.user_id AND users.deleted_at IS NULL
      WHERE departments.deleted_at IS NULL${companyFilter}
      GROUP BY departments.id, companies.name
      ORDER BY companies.name, departments.name`,

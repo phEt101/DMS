@@ -423,17 +423,20 @@ export async function updateForCompany(id: number | string, companyId: number, i
       `UPDATE company_users SET ${profileSets.join(', ')} WHERE id = ? AND company_id = ?`, [...profileValues, companyUserId, companyId]);
     if (Object.hasOwn(input, 'department')) {
       const departmentId = await resolveDepartmentId(input.department ?? null, adminTarget ? Number(current.companyId) : companyId);
+      // users.department_id เป็นคอลัมน์ legacy ที่ต้องชี้แผนกของ "บริษัทหลัก" (users.company_id) เท่านั้น
+      // ถ้าชี้แผนกของบริษัทอื่น query ตอน login (join แบบ departments.company_id = users.company_id)
+      // จะไม่เจอแถว ทำให้เข้าสู่ระบบไม่ได้ทั้งบัญชี
+      const [homeRows] = await connection.execute<(RowDataPacket & { homeCompanyId: number })[]>(
+        `SELECT company_id AS homeCompanyId FROM users WHERE id = ? LIMIT 1`, [id]);
+      const homeCompanyId = Number(homeRows[0]?.homeCompanyId);
       if (adminTarget) {
         await connection.execute(`UPDATE users SET department_id = ? WHERE id = ?`, [departmentId, id]);
       } else {
         await connection.execute(`UPDATE company_users SET department_id = ? WHERE id = ? AND company_id = ?`, [departmentId, companyUserId, companyId]);
-        // users.department_id เป็นคอลัมน์ legacy ที่ต้องชี้แผนกของ "บริษัทหลัก" (users.company_id) เท่านั้น
-        // ถ้าชี้แผนกของบริษัทอื่น query ตอน login (join แบบ departments.company_id = users.company_id)
-        // จะไม่เจอแถว ทำให้เข้าสู่ระบบไม่ได้ทั้งบัญชี
-        if (Number(current.companyId) === companyId) {
+        if (homeCompanyId === companyId) {
           const [validDept] = await connection.execute<RowDataPacket[]>(
             `SELECT 1 FROM departments WHERE id = ? AND company_id = ? AND deleted_at IS NULL LIMIT 1`,
-            [departmentId, Number(current.companyId)]);
+            [departmentId, homeCompanyId]);
           if (validDept[0]) {
             await connection.execute(`UPDATE users SET department_id = ? WHERE id = ?`, [departmentId, id]);
           }
