@@ -1096,15 +1096,46 @@
   margin-right: 6px;
 }
 
-.car-booking-page td .cb-signature-img--sm {
-  max-width: 120px;
-  max-height: 40px;
-  margin-bottom: 4px;
+.car-booking-page .cb-sig-cell {
+  text-align: center;
 }
 
-.car-booking-page td .cb-av--sm {
-  vertical-align: middle;
-  margin-right: 6px;
+.car-booking-page .cb-sig-block {
+  display: inline-block;
+  text-align: center;
+}
+
+.car-booking-page .cb-signature-img--sig {
+  display: block;
+  margin: 0 auto 6px auto;
+  max-width: 240px;
+  max-height: 80px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #fff;
+  border: 1px solid var(--cb-bd);
+}
+
+.car-booking-page .cb-sig-name {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cb-tx);
+  margin: 0 0 2px 0;
+  line-height: 1.3;
+}
+
+.car-booking-page .cb-sig-date {
+  display: block;
+  font-size: 11px;
+  color: var(--cb-mu);
+  margin: 0;
+  line-height: 1.3;
+}
+
+.car-booking-page .cb-sig-none {
+  color: var(--cb-mu);
+  font-size: 12px;
 }
 
 /* calendar */

@@ -19,7 +19,6 @@ import {
 } from '../report-export'
 import type { CarBookingProject } from '../types'
 import { signatureUrl } from '../services/car-booking.service'
-import CbAvatar from '../components/avatar'
 
 function FuelSummary({ model }: { model: ReportModel }) {
   const { totals: T, rt } = model
@@ -247,18 +246,21 @@ export default function ReportView({
                             <span className="cb-badge cb-badge--o">ปกติ</span>
                           )}
                         </td>
-                        <td>
+                        <td className="cb-sig-cell">
                           {row.hrSignatureId ? (
-                            <img
-                              className="cb-signature-img cb-signature-img--sm"
-                              src={signatureUrl(row.hrSignatureId)}
-                              alt={`ลายเซ็น ${row.hrName}`}
-                            />
-                          ) : null}
-                          {row.hrUserId ? <CbAvatar userId={row.hrUserId} name={row.hrName} small /> : null}{' '}
-                          <span>{row.hrName}</span>
-                          <br />
-                          <small>อนุมัติคืนรถ {shortDate(row.hrDate)}</small>
+                            <div className="cb-sig-block">
+                              <img
+                                className="cb-signature-img cb-signature-img--sig"
+                                src={signatureUrl(row.hrSignatureId)}
+                                alt={`ลายเซ็น ${row.hrName}`}
+                              />
+                              <span className="cb-sig-name">{row.hrName}</span>
+                              <br />
+                              <small className="cb-sig-date">อนุมัติคืนรถ {shortDate(row.hrDate)}</small>
+                            </div>
+                          ) : (
+                            <span className="cb-sig-none">-</span>
+                          )}
                         </td>
                       </tr>
                     ))}
