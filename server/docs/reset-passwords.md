@@ -62,3 +62,4 @@ npx tsx scripts/reset-passwords.ts --password=12345678
 - ถ้ามีคน login อยู่ session เดิมยังใช้ได้จนหมดอายุ — ถ้าต้องการบังคับ logout ทุกคน ให้ล้างตาราง `user_sessions` เพิ่ม (เช่น ผ่าน `db:clean --only=user_sessions`)
 - รันแล้วรีเซ็ตทุกบัญชี active ในครั้งเดียว ไม่มีการเลือกข้ามบัญชีบางคน (รวมถึงบัญชี admin) — ระวังใช้ในฐานข้อมูลจริง
 - ถ้าต้องการให้ seed ครั้งหน้าได้รหัสเดียวกัน ตั้ง `SEED_DEFAULT_PASSWORD=12345678` ใน `server/.env` (seeder `011_users.ts` อ่านค่านี้อยู่แล้ว)
+npx tsx scripts/reset-passwords.ts --email=admin@boswell.co.th --password=12345678 --dry-run
