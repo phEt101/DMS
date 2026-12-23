@@ -117,7 +117,11 @@ function modulesForPath(path: string, method: string, awaitingMe = false): strin
     if (path.includes("/outing-report")) return ["report"];
     return ["documents"];
   }
-  if (path.startsWith("/payslips")) return ["documents_payslips"];
+  if (path.startsWith("/payslips")) {
+    // การแจ้งเตือนใบรับรองภาษีของตัวเอง — ใช้โมดูลแจ้งเตือน ไม่บังคับโมดูลสลิปเงินเดือน
+    if (path.startsWith("/payslips/tax-certificates/notifications")) return ["documents_notifications"];
+    return ["documents_payslips"];
+  }
   if (path.startsWith("/car-bookings")) {
     const all = ["car_booking_calendar", "car_booking_projects", "car_booking_hr_check", "car_booking_report", "car_booking_vehicles"];
     if (path.includes("/hr/")) return ["car_booking_hr_check"];
