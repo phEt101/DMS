@@ -647,8 +647,8 @@ export async function show(req: Request, res: Response) {
     reviewHistory: await reviewHistoryOf(id),
     canViewMedicalCertificate: canViewCertificate,
     canApprove: canApproveRequest,
-    // เอกสารลาเป็นเอกสารที่ส่งแล้วแก้ไขไม่ได้จากทุกช่องทาง
-    // (รวมถึงกรณีที่ผู้ยื่นยังรอผู้จัดการพิจารณาอยู่)
+    // การแก้ไขข้อมูลคำขอทั่วไปไม่รวมใบลา
+    // ใบลามีช่องทางแยกสำหรับ HR/admin เพื่อแก้เฉพาะช่วงวันลาและเก็บประวัติไว้
     canEdit: row.kind !== 'leave' && has(req, PERM.submit) && isOwner && row.status === 'pending_mgr',
     canCancel: has(req, PERM.cancel) && (
       (isOwner && (
@@ -660,8 +660,10 @@ export async function show(req: Request, res: Response) {
         && ['pending_mgr', 'pending_exec', 'pending_hr'].includes(row.status))
       || (isHrMember && ['pending_hr', 'approved'].includes(row.status))
     ),
-    // ปิดช่องทางแก้ไขวันลาแยกของ HR/admin ด้วย ให้เอกสารลาเป็น read-only จริง
-    canEditLeaveDates: false,
+    // HR หรือ system admin แก้ช่วงวันลาได้เฉพาะใบของผู้อื่น
+    canEditLeaveDates: row.kind === 'leave'
+      && Number(row.employee_user_id) !== me
+      && (isHrMember || detailIsAdmin),
     editLogs: row.kind === 'leave' ? (await editLogsOf(id)) : [],
   })
 }
@@ -713,9 +715,6 @@ const reviewHistoryOf = async (requestId: number) => {
 
 export async function updateLeaveDates(req: Request, res: Response) {
   needDocumentModule(req)
-  // เอกสารลาเป็น read-only แล้ว จึงไม่เปิดช่องทางแก้ไขวันลาแม้แต่ HR/admin
-  throw httpError(409, 'เอกสารลาไม่สามารถแก้ไขได้')
-  /*
   const id = idParam(req), companyId = companyIdOf(req), me = req.user!.id
   const expectedVersion = recordVersionOf(req)
   // เฉพาะสมาชิก HR Div. หรือ admin — แก้ใบของตัวเองไม่ได้
@@ -796,7 +795,6 @@ export async function updateLeaveDates(req: Request, res: Response) {
   } finally {
     conn.release()
   }
-  */
 }
 
 // ---------- แจ้งเตือน ----------

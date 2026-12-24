@@ -172,9 +172,103 @@
 }
 
 /* ---------- HR แก้ไขวันลา ---------- */
+.documents-leave-edit-modal {
+  width: min(720px, calc(100vw - 32px));
+  max-height: min(560px, calc(100dvh - 32px));
+}
+
+.documents-leave-edit-body {
+  display: grid;
+  gap: 20px;
+  padding: 26px 30px 28px;
+}
+
+.documents-leave-edit-date-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 20px;
+}
+
+.documents-leave-edit-field,
+.documents-leave-edit-note-field {
+  gap: 10px;
+  min-width: 0;
+}
+
+.documents-leave-edit-field .dms-form-label,
+.documents-leave-edit-note-field .dms-form-label {
+  font-size: 15px;
+  line-height: 1.3;
+}
+
+.documents-leave-edit-field .dms-form-input {
+  min-height: 54px;
+  padding: 12px 15px;
+  border-radius: 14px;
+  font-size: 16px;
+}
+
+.documents-leave-edit-note-field .dms-form-input {
+  min-height: 56px;
+  padding: 14px 15px;
+  border-radius: 14px;
+  font-size: 15px;
+}
+
+.documents-edit-leave-help {
+  margin: -4px 0 0;
+  color: #697388;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.documents-leave-edit-footer {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 30px 18px;
+  border-top: 1px solid #e5e9f0;
+  background: #fff;
+}
+
+.documents-leave-edit-footer > button {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  margin-top: 0;
+  padding: 0 20px;
+  border-radius: 12px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.documents-leave-edit-save {
+  min-width: 156px;
+}
+
+.documents-leave-edit-cancel {
+  min-width: 104px;
+}
+
 .documents-leave-edit-actions {
   display: flex;
   justify-content: flex-end;
+}
+
+.documents-leave-edit-actions .dms-back-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  margin-top: 0;
+  padding: 0 16px;
+  white-space: nowrap;
 }
 .documents-edit-log-list {
   display: flex;
