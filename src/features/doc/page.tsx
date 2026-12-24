@@ -25,7 +25,7 @@ import { hasPermission } from '../auth/permissions'
 import { listTaxCertificateNotifications, markTaxCertificateNotificationsRead } from './payslips/services/payslips.service'
 import {
   ApiError, approveRequest, cancelRequest, createRequest, getMySignature, getPolicy, getRequest, resubmitRequest,
-  listNotifications, listPeople, listPolicyYears, listRequests, mapDetail, mapListRow, markNotificationsRead, rejectRequest, savePolicy, formatIsoDate, toFormChecks, updateLeaveDates, updateRequest, validateRequestDryRun,
+  listNotifications, listPeople, listPolicyYears, listRequests, mapDetail, mapListRow, markNotificationsRead, rejectRequest, savePolicy, formatIsoDate, toFormChecks, updateRequestDates, updateRequest, validateRequestDryRun,
   type ApiEditLog,
 } from './services/employee-requests.service'
 import DocLeaveDatesEditModal from './all-documents/components/doc-leave-dates-edit-modal'
@@ -398,7 +398,7 @@ export default function DocumentPage({ translations, view = 'all', language = 't
   const [leaveDatesEditSubmitting, setLeaveDatesEditSubmitting] = useState(false)
   const [docsLoading, setDocsLoading] = useState(false)
   const [docsError, setDocsError] = useState('')
-  const [detail, setDetail] = useState<{ doc: MockDocument; recordVersion: number; canApprove: boolean; canCancel: boolean; canEdit: boolean; canViewMedicalCertificate: boolean; canEditLeaveDates: boolean; editLogs: ApiEditLog[] } | null>(null)
+  const [detail, setDetail] = useState<{ doc: MockDocument; recordVersion: number; canApprove: boolean; canCancel: boolean; canEdit: boolean; canViewMedicalCertificate: boolean; canEditRequestDates: boolean; editLogs: ApiEditLog[] } | null>(null)
   const [serverChecks, setServerChecks] = useState<FormCheck[]>([])
   const [validatingForm, setValidatingForm] = useState(false)
 
@@ -522,7 +522,7 @@ export default function DocumentPage({ translations, view = 'all', language = 't
       void reload()
       if (selectedDocumentId !== null) {
         // รายละเอียดที่เปิดค้างไว้ก็อัปเดตตาม (สถานะเปลี่ยน เช่น ถูกอนุมัติแล้ว ต้องเห็นทันที)
-        getRequest(selectedDocumentId).then((row) => setDetail({ doc: mapDetail(row, mapperText), recordVersion: Number(row.recordVersion ?? 1), canApprove: row.canApprove, canCancel: row.canCancel, canEdit: Boolean(row.canEdit), canViewMedicalCertificate: row.canViewMedicalCertificate, canEditLeaveDates: Boolean(row.canEditLeaveDates), editLogs: row.editLogs ?? [] })).catch(() => {})
+        getRequest(selectedDocumentId).then((row) => setDetail({ doc: mapDetail(row, mapperText), recordVersion: Number(row.recordVersion ?? 1), canApprove: row.canApprove, canCancel: row.canCancel, canEdit: Boolean(row.canEdit), canViewMedicalCertificate: row.canViewMedicalCertificate, canEditRequestDates: Boolean(row.canEditRequestDates), editLogs: row.editLogs ?? [] })).catch(() => {})
       }
     }
     window.addEventListener('dms:doc-data-changed', refreshQuietly)
@@ -551,8 +551,8 @@ export default function DocumentPage({ translations, view = 'all', language = 't
         id: row.notificationId,
         title: `${row.employeeName} · ${mapperText.kinds[row.kind] ?? row.requestNo}`,
         // แสดงสถานะเป็นข้อความที่อ่านได้ เช่น "ยกเลิกแล้ว" / "รอผู้จัดการแผนก" (ไม่แสดง enum ดิบ)
-        body: row.event === 'leave_dates_edited'
-          ? copy.notifications.leaveDatesEdited ?? 'HR แก้ไขวันลาของคุณแล้ว'
+        body: row.event === 'leave_dates_edited' || row.event === 'outing_dates_edited'
+          ? copy.notifications.requestDatesEdited ?? copy.notifications.leaveDatesEdited ?? 'HR แก้ไขวันที่ของคุณแล้ว'
           : row.event === 'requested_info'
             ? [copy.detail.requestInfoReason ?? 'ข้อมูลที่ผู้พิจารณาขอเพิ่มเติม', row.infoRequestNote ?? '', copy.statuses[row.status as keyof typeof copy.statuses] ?? row.status].filter(Boolean).join(' · ')
             : [row.reason ?? row.otTask ?? row.place ?? '', copy.statuses[row.status as keyof typeof copy.statuses] ?? row.status].filter(Boolean).join(' · '),
@@ -669,7 +669,7 @@ export default function DocumentPage({ translations, view = 'all', language = 't
     if (selectedDocumentId === null) { setDetail(null); return }
     let cancelled = false
     getRequest(selectedDocumentId)
-      .then((row) => { if (!cancelled) setDetail({ doc: mapDetail(row, mapperText), recordVersion: Number(row.recordVersion ?? 1), canApprove: row.canApprove, canCancel: row.canCancel, canEdit: Boolean(row.canEdit), canViewMedicalCertificate: row.canViewMedicalCertificate, canEditLeaveDates: Boolean(row.canEditLeaveDates), editLogs: row.editLogs ?? [] }) })
+      .then((row) => { if (!cancelled) setDetail({ doc: mapDetail(row, mapperText), recordVersion: Number(row.recordVersion ?? 1), canApprove: row.canApprove, canCancel: row.canCancel, canEdit: Boolean(row.canEdit), canViewMedicalCertificate: row.canViewMedicalCertificate, canEditRequestDates: Boolean(row.canEditRequestDates), editLogs: row.editLogs ?? [] }) })
       .catch((error) => { if (!cancelled) { showToast(errorText(error), 'error'); setSelectedDocumentId(null) } })
     return () => { cancelled = true }
   }, [selectedDocumentId, mapperText, errorText, showToast])
@@ -1041,14 +1041,14 @@ export default function DocumentPage({ translations, view = 'all', language = 't
     finally { setCancelSubmitting(false) }
   }
 
-  // HR แก้ไขวันลา (เช่น เลื่อนวันพักร้อนที่ยื่นไว้แล้วไปเป็นวันใหม่ภายหลัง)
-  const saveLeaveDates = async (data: { from: string; to: string; note: string }) => {
+  // HR แก้ไขช่วงวันที่ของใบลา/คำขอออกนอกสถานที่
+  const saveRequestDates = async (data: { from: string; to: string; note: string }) => {
     if (selectedDocumentId === null || leaveDatesEditSubmitting) return
     setLeaveDatesEditSubmitting(true)
     try {
-      await updateLeaveDates(selectedDocumentId, { ...data, recordVersion: detail?.recordVersion ?? recordVersionFor(selectedDocument) })
+      await updateRequestDates(selectedDocumentId, { ...data, recordVersion: detail?.recordVersion ?? recordVersionFor(selectedDocument) })
       setLeaveDatesEditOpen(false)
-      showToast(copy.detail.editLeaveDates.savedToast ?? 'บันทึกการแก้ไขวันลาแล้ว', 'success')
+      showToast(copy.detail.editRequestDates?.savedToast ?? copy.detail.editLeaveDates.savedToast ?? 'บันทึกการแก้ไขวันที่แล้ว', 'success')
       await reload()
       notifyDocChanged()
     } catch (error) {
@@ -1322,7 +1322,16 @@ export default function DocumentPage({ translations, view = 'all', language = 't
       onPageSizeChange={(s) => { setPageSize(s); setPage(1) }} mockRole={mockRole}
       kindInfo={KIND_INFO} statusInfo={STATUS_INFO} dateText={dateText}
       onSelect={setSelectedDocumentId}
-      onCancel={(id) => setCancelTargetId(id)} copy={copy}
+      onCancel={(id) => setCancelTargetId(id)}
+      kind={kindFilter} department={departmentFilter} employee={employeeFilter}
+      draftKind={draftKind} draftDepartment={draftDepartment} draftEmployee={draftEmployee}
+      onDraftKind={setDraftKind} onDraftDepartment={setDraftDepartment} onDraftEmployee={setDraftEmployee}
+      departmentOptions={departmentOptions} employeeOptions={employeeOptions}
+      filterOpen={filterOpen}
+      onToggleFilter={() => { setDraftKind(kindFilter); setDraftDepartment(departmentFilter); setDraftEmployee(employeeFilter); setFilterOpen(open => !open) }}
+      onApplyFilter={() => { setKindFilter(draftKind); setDepartmentFilter(draftDepartment); setEmployeeFilter(draftEmployee); setPage(1); setFilterOpen(false) }}
+      onResetFilter={() => { setDraftKind('all'); setDraftDepartment('all'); setDraftEmployee('all'); setKindFilter('all'); setDepartmentFilter('all'); setEmployeeFilter('all'); setPage(1); setFilterOpen(false) }}
+      copy={copy}
     />}
 
     {selectedDocument && <DocAllDocumentsDetail
@@ -1338,7 +1347,7 @@ export default function DocumentPage({ translations, view = 'all', language = 't
       canEdit={USE_DB ? selectedDocument.kind !== 'leave' && Boolean(detail?.canEdit) : false}
       canResubmit={Boolean(USE_DB && canSubmitDocuments && user && selectedDocument.kind !== 'leave' && selectedDocument.employeeUserId === user.id && selectedDocument.status === 'rejected')}
       canViewMedicalCertificate={USE_DB ? Boolean(detail?.canViewMedicalCertificate) : false}
-      canEditLeaveDates={USE_DB ? Boolean(detail?.canEditLeaveDates) : false}
+      canEditRequestDates={USE_DB ? Boolean(detail?.canEditRequestDates) : false}
       editLogs={detail?.editLogs ?? []}
       onClose={() => setSelectedDocumentId(null)}
       onSign={() => setSigningDocumentId(selectedDocument.id)}
@@ -1353,11 +1362,12 @@ export default function DocumentPage({ translations, view = 'all', language = 't
       open={leaveDatesEditOpen}
       documentTitle={selectedDocument?.title ?? ''}
       documentNo={selectedDocument?.no ?? ''}
+      documentKind={selectedDocument?.kind === 'outing' ? 'outing' : 'leave'}
       initialFrom={selectedDocument?.from ?? ''}
       initialTo={selectedDocument?.to ?? ''}
       submitting={leaveDatesEditSubmitting}
       onClose={() => setLeaveDatesEditOpen(false)}
-      onConfirm={(data: { from: string; to: string; note: string }) => void saveLeaveDates(data)}
+      onConfirm={(data: { from: string; to: string; note: string }) => void saveRequestDates(data)}
       copy={copy}
     />
 

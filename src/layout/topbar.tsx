@@ -21,6 +21,7 @@ import {
   type AnnouncementCategory,
 } from "../features/doc/announcements/services/announcements.service";
 import { avatarSrc } from "../services/avatar";
+import { canViewModule } from "../features/auth/permissions";
 import { listCompanies, type Company } from "../features/settings/access/companies/services/companies.service";
 import { useErrorToast } from "../components/toast-provider";
 
@@ -211,6 +212,7 @@ export default function Topbar({
   const notificationsRef = useRef<HTMLDivElement>(null);
   const isThai = language === "th";
   const isAdmin = Boolean(user.isSystemAdmin);
+  const canReadAnnouncements = Boolean(canViewModule(user, "announcements"));
   const availableCompaniesSignature = JSON.stringify(user.availableCompanies ?? []);
   const topbarTranslations = translations.topbar;
   useErrorToast(companyError);
@@ -280,22 +282,22 @@ export default function Topbar({
     const companyResults = await Promise.all(companies.map(async (company) => {
       const [documentsResult, announcementsResult, taxCertificatesResult, badgesResult] = await Promise.allSettled([
         listNotifications(company.id),
-        listAnnouncementNotifications(company.id),
+        canReadAnnouncements ? listAnnouncementNotifications(company.id) : Promise.resolve(null),
         listTaxCertificateNotifications(company.id),
         getBadges(company.id),
       ])
       const documents = documentsResult.status === "fulfilled" ? mapApiNotifications(documentsResult.value, company) : []
-      const announcementRows = announcementsResult.status === "fulfilled"
+      const announcementRows = announcementsResult.status === "fulfilled" && announcementsResult.value
         ? mapAnnouncementNotifications(announcementsResult.value, translations.features.announcements.categories, company)
         : []
       const taxCertificateRows = taxCertificatesResult.status === "fulfilled"
         ? mapTaxCertificateNotifications(taxCertificatesResult.value, language, translations.features.payslips, company)
         : []
-      const hasData = documentsResult.status === "fulfilled" || announcementsResult.status === "fulfilled" || taxCertificatesResult.status === "fulfilled"
+      const hasData = documentsResult.status === "fulfilled" || (announcementsResult.status === "fulfilled" && announcementsResult.value !== null) || taxCertificatesResult.status === "fulfilled"
       const documentUnread = badgesResult.status === "fulfilled"
         ? badgesResult.value.unreadNotifications
         : documents.filter((notification) => !notification.read).length + taxCertificateRows.filter((notification) => !notification.read).length
-      const announcementUnread = announcementsResult.status === "fulfilled"
+      const announcementUnread = announcementsResult.status === "fulfilled" && announcementsResult.value
         ? announcementsResult.value.unreadCount
         : announcementRows.filter((notification) => !notification.read).length
       return { documents, announcementRows, taxCertificateRows, hasData, hasBadge: badgesResult.status === "fulfilled", documentUnread, announcementUnread }
@@ -340,8 +342,8 @@ export default function Topbar({
       window.removeEventListener('focus', onVisible)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [language, availableCompaniesSignature, user.company?.id]);
-  useEffect(() => { if (notificationsOpen) { setBellPing(false); loadDbNotifications(); } }, [notificationsOpen, availableCompaniesSignature, user.company?.id, language]);
+  }, [language, availableCompaniesSignature, user.company?.id, canReadAnnouncements]);
+  useEffect(() => { if (notificationsOpen) { setBellPing(false); loadDbNotifications(); } }, [notificationsOpen, availableCompaniesSignature, user.company?.id, language, canReadAnnouncements]);
 
   // ปิด dropdown เลือกบริษัทเมื่อคลิกนอกเมนูหรือกด Esc
   useEffect(() => {

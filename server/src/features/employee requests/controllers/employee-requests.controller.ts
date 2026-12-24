@@ -661,10 +661,10 @@ export async function show(req: Request, res: Response) {
       || (isHrMember && ['pending_hr', 'approved'].includes(row.status))
     ),
     // HR หรือ system admin แก้ช่วงวันลาได้เฉพาะใบของผู้อื่น
-    canEditLeaveDates: row.kind === 'leave'
+    canEditRequestDates: ['leave', 'outing'].includes(row.kind)
       && Number(row.employee_user_id) !== me
       && (isHrMember || detailIsAdmin),
-    editLogs: row.kind === 'leave' ? (await editLogsOf(id)) : [],
+    editLogs: ['leave', 'outing'].includes(row.kind) ? (await editLogsOf(id)) : [],
   })
 }
 
@@ -713,7 +713,7 @@ const reviewHistoryOf = async (requestId: number) => {
   })
 }
 
-export async function updateLeaveDates(req: Request, res: Response) {
+export async function updateRequestDates(req: Request, res: Response) {
   needDocumentModule(req)
   const id = idParam(req), companyId = companyIdOf(req), me = req.user!.id
   const expectedVersion = recordVersionOf(req)
@@ -734,61 +734,73 @@ export async function updateLeaveDates(req: Request, res: Response) {
     )
     const row = rows[0]
     if (!row) throw httpError(404, 'Request not found')
-    if (row.kind !== 'leave') throw httpError(400, 'แก้ไขวันลาได้เฉพาะเอกสารใบลา')
+    if (!['leave', 'outing'].includes(row.kind)) throw httpError(400, 'แก้ไขวันที่ได้เฉพาะใบลาและคำขอออกนอกสถานที่')
     if (['rejected', 'cancelled'].includes(row.status)) throw httpError(409, 'เอกสารไม่อนุมัติ/ถูกยกเลิกแล้ว แก้ไขไม่ได้')
     if (Number(row.employee_user_id) === me) throw httpError(403, 'ไม่สามารถแก้ไขใบลาของตนเองได้')
     if (Number(row.record_version) !== expectedVersion) throw staleRecordError()
 
-    // คำนวณจำนวนวันใหม่ตามประเภทการลาเดิม
-    const [detailRows] = await conn.query<any[]>(
-      `SELECT lt.code AS leave_type_code, lt.allow_by_hour, lt.balance_bucket, dl.by_hour, dl.hours
-         FROM employee_request_leave_details dl JOIN leave_types lt ON lt.id = dl.leave_type_id
-        WHERE dl.request_id = ? LIMIT 1`, [id],
-    )
-    const detail = detailRows[0]
-    if (!detail) throw httpError(404, 'Request not found')
     const diffDaysOf = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000)
-    let newDays: number
-    if (detail.balance_bucket === 'other' || detail.balance_bucket === 'none') {
-      // ลาพิเศษ (บวช/คลอด ฯลฯ) นับปฏิทินรวมวันเสาร์อาทิตย์ เหมือนตอนยื่น
-      newDays = detail.leave_type_code === 'compassionate_employee_family' || detail.leave_type_code === 'compassionate_spouse_parent'
-        ? weekdaysBetweenImported(from, to) // ลาเมตตาจิตนับเฉพาะวันทำการ (ตัดเสาร์-อาทิตย์)
-        : diffDaysOf(from, to) + 1
-    } else if (detail.by_hour) {
-      newDays = Number(row.days) // ลาเป็นชั่วโมง — เลื่อนวันไม่เปลี่ยนจำนวนชั่วโมง
-    } else {
-      // ลากิจ/พักร้อน/ป่วย นับเฉพาะวันทำการ (ตัดวันเสาร์-อาทิตย์) เหมือนตอนยื่น
-      const total = diffDaysOf(from, to)
-      let count = 0
-      for (let i = 0; i <= total; i += 1) {
-        const dow = new Date(Date.parse(`${from}T00:00:00Z`) + i * 86400000).getUTCDay()
-        if (dow !== 0 && dow !== 6) count += 1
+    let newDays: number | null = row.days === null ? null : Number(row.days)
+    if (row.kind === 'leave') {
+      // คำนวณจำนวนวันใหม่ตามประเภทการลาเดิม
+      const [detailRows] = await conn.query<any[]>(
+        `SELECT lt.code AS leave_type_code, lt.allow_by_hour, lt.balance_bucket, dl.by_hour, dl.hours
+           FROM employee_request_leave_details dl JOIN leave_types lt ON lt.id = dl.leave_type_id
+          WHERE dl.request_id = ? LIMIT 1`, [id],
+      )
+      const detail = detailRows[0]
+      if (!detail) throw httpError(404, 'Request not found')
+      if (detail.balance_bucket === 'other' || detail.balance_bucket === 'none') {
+        // ลาพิเศษ (บวช/คลอด ฯลฯ) นับปฏิทินรวมวันเสาร์อาทิตย์ เหมือนตอนยื่น
+        newDays = detail.leave_type_code === 'compassionate_employee_family' || detail.leave_type_code === 'compassionate_spouse_parent'
+          ? weekdaysBetweenImported(from, to) // ลาเมตตาจิตนับเฉพาะวันทำการ (ตัดเสาร์-อาทิตย์)
+          : diffDaysOf(from, to) + 1
+      } else if (detail.by_hour) {
+        newDays = Number(row.days) // ลาเป็นชั่วโมง — เลื่อนวันไม่เปลี่ยนจำนวนชั่วโมง
+      } else {
+        // ลากิจ/พักร้อน/ป่วย นับเฉพาะวันทำการ (ตัดวันเสาร์-อาทิตย์) เหมือนตอนยื่น
+        const total = diffDaysOf(from, to)
+        let count = 0
+        for (let i = 0; i <= total; i += 1) {
+          const dow = new Date(Date.parse(`${from}T00:00:00Z`) + i * 86400000).getUTCDay()
+          if (dow !== 0 && dow !== 6) count += 1
+        }
+        newDays = count
       }
-      newDays = count
+      if (!(newDays > 0)) throw httpError(400, 'ช่วงวันใหม่ต้องมีอย่างน้อย 1 วันทำการ')
     }
-    if (!(newDays > 0)) throw httpError(400, 'ช่วงวันใหม่ต้องมีอย่างน้อย 1 วันทำการ')
 
     await conn.execute(
       `UPDATE employee_requests
           SET start_date = ?, end_date = ?, days = ?, record_version = record_version + 1
         WHERE id = ? AND company_id = ? AND record_version = ?`,
-      [from, to, Number(newDays.toFixed(2)), id, companyId, expectedVersion],
+      [from, to, newDays === null ? null : Number(newDays.toFixed(2)), id, companyId, expectedVersion],
     )
     await conn.execute(
       `INSERT INTO employee_request_edit_logs
         (request_id, edited_by, old_start_date, old_end_date, old_days, new_start_date, new_end_date, new_days, note)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [id, me, row.start_date, row.end_date, row.days, from, to, Number(newDays.toFixed(2)), note || null],
+      [id, me, row.start_date, row.end_date, row.days, from, to, newDays === null ? null : Number(newDays.toFixed(2)), note || null],
     )
+    if (row.kind === 'outing') {
+      // คำขอออกนอกสถานที่จาก SALE ใช้ข้อมูลต้นฉบับเดียวกัน จึงเลื่อนวันที่ตามไปด้วย
+      await conn.execute(
+        `UPDATE employee_request_outing_details SET outing_date = ? WHERE request_id = ?`, [from, id],
+      )
+      await conn.execute(
+        `UPDATE sale_activity SET activity_date = ?, record_version = record_version + 1
+          WHERE source_type = 'document' AND source_id = ? AND company_id = ?`, [from, id, companyId],
+      )
+    }
     // แจ้งเตือนพนักงานเจ้าของใบว่า HR แก้ไขวันลาแล้ว
-    await notify(conn, [Number(row.employee_user_id)], id, 'leave_dates_edited')
+    await notify(conn, [Number(row.employee_user_id)], id, row.kind === 'outing' ? 'outing_dates_edited' : 'leave_dates_edited')
     await conn.commit()
     await logActivity({
-      userId: me, module: 'documents', action: 'leave_dates_edited', entityType: 'employee_request', entityId: id,
-      details: { requestNo: row.request_no, from: row.start_date, to: row.end_date, days: row.days, newFrom: from, newTo: to, newDays },
+      userId: me, module: 'documents', action: row.kind === 'outing' ? 'outing_dates_edited' : 'leave_dates_edited', entityType: 'employee_request', entityId: id,
+      details: { requestNo: row.request_no, kind: row.kind, from: row.start_date, to: row.end_date, days: row.days, newFrom: from, newTo: to, newDays },
       ipAddress: req.ip,
     })
-    res.json({ id, from, to, days: Number(newDays.toFixed(2)), recordVersion: expectedVersion + 1 })
+    res.json({ id, from, to, days: newDays === null ? null : Number(newDays.toFixed(2)), recordVersion: expectedVersion + 1 })
   } catch (error) {
     await conn.rollback()
     throw error
@@ -796,6 +808,9 @@ export async function updateLeaveDates(req: Request, res: Response) {
     conn.release()
   }
 }
+
+// ชื่อเดิมสำหรับโค้ดภายใน/ไคลเอนต์เก่า
+export const updateLeaveDates = updateRequestDates
 
 // ---------- แจ้งเตือน ----------
 const approvalStageForStatus = (status: string): ApprovalStage | null => status === 'pending_mgr' ? 'manager'

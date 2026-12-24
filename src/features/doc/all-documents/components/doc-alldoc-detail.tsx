@@ -18,7 +18,7 @@ type Props = {
   canEdit: boolean
   canResubmit: boolean
   canViewMedicalCertificate: boolean
-  canEditLeaveDates: boolean
+  canEditRequestDates: boolean
   editLogs: Array<{ oldStartDate: string | null; oldEndDate: string | null; oldDays: number | null; newStartDate: string | null; newEndDate: string | null; newDays: number | null; note: string | null; editedAt: string; editorName: string | null }>
   onClose: () => void
   onSign: () => void
@@ -66,7 +66,7 @@ type FlowSnap = { stages: FlowKey[]; recordAfterStage: string | null } | null
 const STAGE_OF: Record<FlowKey, SignatureStage> = { manager: 'ผู้จัดการแผนก', executive: 'ผู้ประกอบการ', hr: 'HR' }
 const ALL_STAGES = ['ผู้ยื่น', 'ผู้จัดการแผนก', 'ผู้ประกอบการ', 'HR'] as SignatureStage[]
 
-export default function DocAllDocumentsDetail({ document: doc, policy, detailValues, kindTitle, statusLabel, dateText, canApprove, canCancel, canEdit, canResubmit, canViewMedicalCertificate, canEditLeaveDates, editLogs, onClose, onSign, onReject, onCancel, onEdit, onResubmit, onEditLeaveDates, copy: c }: Props) {
+export default function DocAllDocumentsDetail({ document: doc, policy, detailValues, kindTitle, statusLabel, dateText, canApprove, canCancel, canEdit, canResubmit, canViewMedicalCertificate, canEditRequestDates, editLogs, onClose, onSign, onReject, onCancel, onEdit, onResubmit, onEditLeaveDates, copy: c }: Props) {
   const leaveNames: Record<string, string> = c.leaveTypes
   const displayStatus = displayStatusOf(doc)
   // การขอข้อมูลเพิ่มเติมปิดรอบเป็น rejected เช่นเดียวกับการไม่อนุมัติ
@@ -162,8 +162,8 @@ export default function DocAllDocumentsDetail({ document: doc, policy, detailVal
       <section className="dms-pm-create-section documents-detail-section">
         <div className="documents-detail-section-head">
           <h3>{c.detail.request}</h3>
-          {canEditLeaveDates && <div className="documents-leave-edit-actions">
-            <button type="button" className="dms-back-btn" onClick={onEditLeaveDates}><FaPenNib /> {c.detail.editLeaveDates.open}</button>
+          {canEditRequestDates && <div className="documents-leave-edit-actions">
+            <button type="button" className="dms-back-btn" onClick={onEditLeaveDates}><FaPenNib /> {c.detail.editRequestDates?.open ?? c.detail.editLeaveDates.open}</button>
           </div>}
         </div>
         <div className="dms-pm-create-grid">
@@ -221,10 +221,10 @@ export default function DocAllDocumentsDetail({ document: doc, policy, detailVal
         {doc.kind === 'timefix' && <><DetailField label={c.fieldLabels.date} value={detailValues.date ? dateText(String(detailValues.date)) : doc.from ? dateText(doc.from) : ''} /><DetailField label={c.fieldLabels.cause} value={c.fieldOptions[String(detailValues.cause)] ?? ''} /><DetailField label={c.fieldLabels.inTime} value={String(detailValues.inTime ?? '')} /><DetailField label={c.fieldLabels.outTime} value={String(detailValues.outTime ?? '')} /><DetailField label={c.fieldLabels.reason} value={String(detailValues.reason ?? doc.reason ?? '')} full /></>}
         {doc.kind === 'outing' && <><DetailField label={c.fieldLabels.from} value={doc.from ? dateText(doc.from) : ''} /><DetailField label={c.fieldLabels.to} value={doc.to ? dateText(doc.to) : ''} /><DetailField label={c.fieldLabels.outTime} value={String(detailValues.outTime ?? '')} /><DetailField label={c.fieldLabels.backTime} value={String(detailValues.backTime ?? '')} /><DetailField label={c.fieldLabels.company} value={String(detailValues.company ?? '')} /><DetailField label={c.fieldLabels.address} value={outingAddress || String(detailValues.place ?? '')} full /><DetailField label={c.fieldLabels.project} value={String(detailValues.project ?? '')} /><DetailField label={c.fieldLabels.customerName} value={String(detailValues.customerName ?? '')} /><DetailField label={c.fieldLabels.customerPosition} value={String(detailValues.customerPosition ?? '')} /><DetailField label={c.fieldLabels.phone} value={String(detailValues.phone ?? '')} /><DetailField label={c.fieldLabels.workDetails} value={String(detailValues.workDetails || detailValues.reason || doc.reason || '')} full /><DetailField label={c.fieldLabels.remark} value={String(detailValues.remark ?? '')} full /></>}
       </div></section>
-      {doc.kind === 'leave' && editLogs.length > 0 && <section className="dms-pm-create-section documents-detail-section"><h3>{c.detail.editLeaveDates.history}</h3><div className="documents-edit-log-list">
+      {(doc.kind === 'leave' || doc.kind === 'outing') && editLogs.length > 0 && <section className="dms-pm-create-section documents-detail-section"><h3>{c.detail.editRequestDates?.history ?? c.detail.editLeaveDates.history}</h3><div className="documents-edit-log-list">
         {editLogs.map((log, index) => <div className="documents-edit-log-item" key={index}>
           <b>{dateText(String(log.newStartDate ?? ''))}{log.newEndDate && log.newEndDate !== log.newStartDate ? ` – ${dateText(String(log.newEndDate))}` : ''}</b>
-          <small>{c.detail.editLeaveDates.editedBy} {log.editorName ?? '-'} · {new Intl.DateTimeFormat(c.dateLocale, { day: 'numeric', month: 'short', year: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(log.editedAt))}{log.note ? ` · ${log.note}` : ''}</small>
+          <small>{c.detail.editRequestDates?.editedBy ?? c.detail.editLeaveDates.editedBy} {log.editorName ?? '-'} · {new Intl.DateTimeFormat(c.dateLocale, { day: 'numeric', month: 'short', year: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(log.editedAt))}{log.note ? ` · ${log.note}` : ''}</small>
         </div>)}
       </div></section>}
       <section className="dms-pm-create-section documents-detail-section"><h3>{c.detail.workflow}</h3><div className="documents-workflow-steps">{workflowStages.map((stage) => {

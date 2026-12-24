@@ -39,4 +39,7 @@ employeeRequestsRouter.post('/:id/resubmit', medicalCertificateUpload.fields([
 employeeRequestsRouter.post('/:id/approve', asyncHandler(controller.approve))
 employeeRequestsRouter.post('/:id/reject', asyncHandler(controller.reject))
 employeeRequestsRouter.post('/:id/cancel', asyncHandler(controller.cancel))
-employeeRequestsRouter.put('/:id/leave-dates', asyncHandler(controller.updateLeaveDates))
+// HR/admin แก้ช่วงวันที่ของใบลาและคำขอออกนอกสถานที่ผ่าน flow เดียวกัน
+employeeRequestsRouter.put('/:id/request-dates', asyncHandler(controller.updateRequestDates))
+// คง route เดิมไว้เพื่อไม่ให้ client เก่าพัง
+employeeRequestsRouter.put('/:id/leave-dates', asyncHandler(controller.updateRequestDates))

@@ -22,22 +22,40 @@ type Props = {
   dateText: (value: string) => string
   onSelect: (id: number) => void
   onCancel: (id: number) => void
+  kind: string
+  department: string
+  employee: string
+  draftKind: string
+  draftDepartment: string
+  draftEmployee: string
+  onDraftKind: (value: string) => void
+  onDraftDepartment: (value: string) => void
+  onDraftEmployee: (value: string) => void
+  departmentOptions: string[]
+  employeeOptions: string[]
+  filterOpen: boolean
+  onToggleFilter: () => void
+  onApplyFilter: () => void
+  onResetFilter: () => void
   copy: any
 }
 export default function DocPendingApproval({
   documents, totalDocs, page, totalPages, pageSize,
   layout, onLayout, search, onSearch, onPageChange, onPageSizeChange,
-  mockRole, kindInfo, statusInfo, dateText, onSelect, onCancel, copy,
+  mockRole, kindInfo, statusInfo, dateText, onSelect, onCancel,
+  kind, department, employee, draftKind, draftDepartment, draftEmployee,
+  onDraftKind, onDraftDepartment, onDraftEmployee, departmentOptions, employeeOptions,
+  filterOpen, onToggleFilter, onApplyFilter, onResetFilter, copy,
 }: Props) {
   // หน้า pending: สถานะ fixed เป็น "รอตรวจ" — ใช้ filter panel เดียวกับหน้า all ได้
   return <>
     <DocAllDocumentsFilters
       search={search} onSearch={onSearch} layout={layout} onLayout={onLayout}
-      status="all" kind="all" department="all" employee="all" draftStatus="all" draftKind="all" draftDepartment="all" draftEmployee="all"
-      onDraftStatus={() => {}} onDraftKind={() => {}} onDraftDepartment={() => {}} onDraftEmployee={() => {}}
-      departmentOptions={[]} employeeOptions={[]}
-      filterOpen={false} onToggle={() => {}} count={totalDocs}
-      onApply={() => {}} onReset={() => {}} copy={copy}
+      status="all" kind={kind} department={department} employee={employee} draftStatus="all" draftKind={draftKind} draftDepartment={draftDepartment} draftEmployee={draftEmployee}
+      onDraftStatus={() => {}} onDraftKind={onDraftKind} onDraftDepartment={onDraftDepartment} onDraftEmployee={onDraftEmployee}
+      departmentOptions={departmentOptions} employeeOptions={employeeOptions}
+      filterOpen={filterOpen} onToggle={onToggleFilter} count={totalDocs}
+      onApply={onApplyFilter} onReset={onResetFilter} showStatus={false} copy={copy}
     />
     <div className="documents-tools"><span className="documents-stat"><FaFileLines /> {totalDocs} {copy.messages.mockPendingCount}</span></div>
     <DocAllDocumentsList
