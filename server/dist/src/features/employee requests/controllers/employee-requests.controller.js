@@ -4,7 +4,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { db } from '../../../config/database.js';
 import { httpError } from '../../../middleware/errors.js';
-import { validateRequest } from '../services/employee-requests.validation.js';
+import { validateRequest, weekdaysBetween as weekdaysBetweenImported } from '../services/employee-requests.validation.js';
 import { canActAtStage, nextRequestStatus } from '../services/approval-workflow.service.js';
 import { logActivity } from '../../settings/activity/repositories/activity.repository.js';
 import { avatarUrlOf } from '../../settings/users/middleware/avatar-upload.middleware.js';
@@ -630,8 +630,8 @@ export async function show(req, res) {
         reviewHistory: await reviewHistoryOf(id),
         canViewMedicalCertificate: canViewCertificate,
         canApprove: canApproveRequest,
-        // เอกสารลาเป็นเอกสารที่ส่งแล้วแก้ไขไม่ได้จากทุกช่องทาง
-        // (รวมถึงกรณีที่ผู้ยื่นยังรอผู้จัดการพิจารณาอยู่)
+        // การแก้ไขข้อมูลคำขอทั่วไปไม่รวมใบลา
+        // ใบลามีช่องทางแยกสำหรับ HR/admin เพื่อแก้เฉพาะช่วงวันลาและเก็บประวัติไว้
         canEdit: row.kind !== 'leave' && has(req, PERM.submit) && isOwner && row.status === 'pending_mgr',
         canCancel: has(req, PERM.cancel) && ((isOwner && (row.status === 'pending_mgr'
             || row.status === 'pending_exec'
@@ -639,8 +639,10 @@ export async function show(req, res) {
             || (myDept !== null && Number(row.department_id) === myDept
                 && ['pending_mgr', 'pending_exec', 'pending_hr'].includes(row.status))
             || (isHrMember && ['pending_hr', 'approved'].includes(row.status))),
-        // ปิดช่องทางแก้ไขวันลาแยกของ HR/admin ด้วย ให้เอกสารลาเป็น read-only จริง
-        canEditLeaveDates: false,
+        // HR หรือ system admin แก้ช่วงวันลาได้เฉพาะใบของผู้อื่น
+        canEditLeaveDates: row.kind === 'leave'
+            && Number(row.employee_user_id) !== me
+            && (isHrMember || detailIsAdmin),
         editLogs: row.kind === 'leave' ? (await editLogsOf(id)) : [],
     });
 }
@@ -685,90 +687,88 @@ const reviewHistoryOf = async (requestId) => {
 };
 export async function updateLeaveDates(req, res) {
     needDocumentModule(req);
-    // เอกสารลาเป็น read-only แล้ว จึงไม่เปิดช่องทางแก้ไขวันลาแม้แต่ HR/admin
-    throw httpError(409, 'เอกสารลาไม่สามารถแก้ไขได้');
-    /*
-    const id = idParam(req), companyId = companyIdOf(req), me = req.user!.id
-    const expectedVersion = recordVersionOf(req)
+    const id = idParam(req), companyId = companyIdOf(req), me = req.user.id;
+    const expectedVersion = recordVersionOf(req);
     // เฉพาะสมาชิก HR Div. หรือ admin — แก้ใบของตัวเองไม่ได้
-    const hrMemberIds = await findHrUserIds(db as any, companyId)
-    const isAdmin = req.user!.isSystemAdmin
-    if (!hrMemberIds.includes(me) && !isAdmin) throw httpError(403, 'ไม่มีสิทธิ์แก้ไขวันลา')
-    const from = String(req.body?.from ?? ''), to = String(req.body?.to ?? ''), note = nz(req.body?.note)
-    if (!DATE_RE.test(from) || !DATE_RE.test(to) || to < from) throw httpError(400, 'ช่วงวันลาไม่ถูกต้อง')
-    if (note && note.length > 500) throw httpError(400, 'เหตุผลยาวเกิน 500 ตัวอักษร')
-  
-    const conn = await db.getConnection()
+    const hrMemberIds = await findHrUserIds(db, companyId);
+    const isAdmin = req.user.isSystemAdmin;
+    if (!hrMemberIds.includes(me) && !isAdmin)
+        throw httpError(403, 'ไม่มีสิทธิ์แก้ไขวันลา');
+    const from = String(req.body?.from ?? ''), to = String(req.body?.to ?? ''), note = nz(req.body?.note);
+    if (!DATE_RE.test(from) || !DATE_RE.test(to) || to < from)
+        throw httpError(400, 'ช่วงวันลาไม่ถูกต้อง');
+    if (note && note.length > 500)
+        throw httpError(400, 'เหตุผลยาวเกิน 500 ตัวอักษร');
+    const conn = await db.getConnection();
     try {
-      await conn.beginTransaction()
-      const [rows] = await conn.query<any[]>(
-        `SELECT id, request_no, kind, status, record_version, days, DATE_FORMAT(start_date,'%Y-%m-%d') AS start_date, DATE_FORMAT(end_date,'%Y-%m-%d') AS end_date, employee_user_id
-           FROM employee_requests WHERE id = ? AND company_id = ? FOR UPDATE`, [id, companyId],
-      )
-      const row = rows[0]
-      if (!row) throw httpError(404, 'Request not found')
-      if (row.kind !== 'leave') throw httpError(400, 'แก้ไขวันลาได้เฉพาะเอกสารใบลา')
-      if (['rejected', 'cancelled'].includes(row.status)) throw httpError(409, 'เอกสารไม่อนุมัติ/ถูกยกเลิกแล้ว แก้ไขไม่ได้')
-      if (Number(row.employee_user_id) === me) throw httpError(403, 'ไม่สามารถแก้ไขใบลาของตนเองได้')
-      if (Number(row.record_version) !== expectedVersion) throw staleRecordError()
-  
-      // คำนวณจำนวนวันใหม่ตามประเภทการลาเดิม
-      const [detailRows] = await conn.query<any[]>(
-        `SELECT lt.code AS leave_type_code, lt.allow_by_hour, lt.balance_bucket, dl.by_hour, dl.hours
-           FROM employee_request_leave_details dl JOIN leave_types lt ON lt.id = dl.leave_type_id
-          WHERE dl.request_id = ? LIMIT 1`, [id],
-      )
-      const detail = detailRows[0]
-      if (!detail) throw httpError(404, 'Request not found')
-      const diffDaysOf = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000)
-      let newDays: number
-      if (detail.balance_bucket === 'other' || detail.balance_bucket === 'none') {
-        // ลาพิเศษ (บวช/คลอด ฯลฯ) นับปฏิทินรวมวันเสาร์อาทิตย์ เหมือนตอนยื่น
-        newDays = detail.leave_type_code === 'compassionate_employee_family' || detail.leave_type_code === 'compassionate_spouse_parent'
-          ? weekdaysBetweenImported(from, to) // ลาเมตตาจิตนับเฉพาะวันทำการ (ตัดเสาร์-อาทิตย์)
-          : diffDaysOf(from, to) + 1
-      } else if (detail.by_hour) {
-        newDays = Number(row.days) // ลาเป็นชั่วโมง — เลื่อนวันไม่เปลี่ยนจำนวนชั่วโมง
-      } else {
-        // ลากิจ/พักร้อน/ป่วย นับเฉพาะวันทำการ (ตัดวันเสาร์-อาทิตย์) เหมือนตอนยื่น
-        const total = diffDaysOf(from, to)
-        let count = 0
-        for (let i = 0; i <= total; i += 1) {
-          const dow = new Date(Date.parse(`${from}T00:00:00Z`) + i * 86400000).getUTCDay()
-          if (dow !== 0 && dow !== 6) count += 1
+        await conn.beginTransaction();
+        const [rows] = await conn.query(`SELECT id, request_no, kind, status, record_version, days, DATE_FORMAT(start_date,'%Y-%m-%d') AS start_date, DATE_FORMAT(end_date,'%Y-%m-%d') AS end_date, employee_user_id
+         FROM employee_requests WHERE id = ? AND company_id = ? FOR UPDATE`, [id, companyId]);
+        const row = rows[0];
+        if (!row)
+            throw httpError(404, 'Request not found');
+        if (row.kind !== 'leave')
+            throw httpError(400, 'แก้ไขวันลาได้เฉพาะเอกสารใบลา');
+        if (['rejected', 'cancelled'].includes(row.status))
+            throw httpError(409, 'เอกสารไม่อนุมัติ/ถูกยกเลิกแล้ว แก้ไขไม่ได้');
+        if (Number(row.employee_user_id) === me)
+            throw httpError(403, 'ไม่สามารถแก้ไขใบลาของตนเองได้');
+        if (Number(row.record_version) !== expectedVersion)
+            throw staleRecordError();
+        // คำนวณจำนวนวันใหม่ตามประเภทการลาเดิม
+        const [detailRows] = await conn.query(`SELECT lt.code AS leave_type_code, lt.allow_by_hour, lt.balance_bucket, dl.by_hour, dl.hours
+         FROM employee_request_leave_details dl JOIN leave_types lt ON lt.id = dl.leave_type_id
+        WHERE dl.request_id = ? LIMIT 1`, [id]);
+        const detail = detailRows[0];
+        if (!detail)
+            throw httpError(404, 'Request not found');
+        const diffDaysOf = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
+        let newDays;
+        if (detail.balance_bucket === 'other' || detail.balance_bucket === 'none') {
+            // ลาพิเศษ (บวช/คลอด ฯลฯ) นับปฏิทินรวมวันเสาร์อาทิตย์ เหมือนตอนยื่น
+            newDays = detail.leave_type_code === 'compassionate_employee_family' || detail.leave_type_code === 'compassionate_spouse_parent'
+                ? weekdaysBetweenImported(from, to) // ลาเมตตาจิตนับเฉพาะวันทำการ (ตัดเสาร์-อาทิตย์)
+                : diffDaysOf(from, to) + 1;
         }
-        newDays = count
-      }
-      if (!(newDays > 0)) throw httpError(400, 'ช่วงวันใหม่ต้องมีอย่างน้อย 1 วันทำการ')
-  
-      await conn.execute(
-        `UPDATE employee_requests
-            SET start_date = ?, end_date = ?, days = ?, record_version = record_version + 1
-          WHERE id = ? AND company_id = ? AND record_version = ?`,
-        [from, to, Number(newDays.toFixed(2)), id, companyId, expectedVersion],
-      )
-      await conn.execute(
-        `INSERT INTO employee_request_edit_logs
-          (request_id, edited_by, old_start_date, old_end_date, old_days, new_start_date, new_end_date, new_days, note)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [id, me, row.start_date, row.end_date, row.days, from, to, Number(newDays.toFixed(2)), note || null],
-      )
-      // แจ้งเตือนพนักงานเจ้าของใบว่า HR แก้ไขวันลาแล้ว
-      await notify(conn, [Number(row.employee_user_id)], id, 'leave_dates_edited')
-      await conn.commit()
-      await logActivity({
-        userId: me, module: 'documents', action: 'leave_dates_edited', entityType: 'employee_request', entityId: id,
-        details: { requestNo: row.request_no, from: row.start_date, to: row.end_date, days: row.days, newFrom: from, newTo: to, newDays },
-        ipAddress: req.ip,
-      })
-      res.json({ id, from, to, days: Number(newDays.toFixed(2)), recordVersion: expectedVersion + 1 })
-    } catch (error) {
-      await conn.rollback()
-      throw error
-    } finally {
-      conn.release()
+        else if (detail.by_hour) {
+            newDays = Number(row.days); // ลาเป็นชั่วโมง — เลื่อนวันไม่เปลี่ยนจำนวนชั่วโมง
+        }
+        else {
+            // ลากิจ/พักร้อน/ป่วย นับเฉพาะวันทำการ (ตัดวันเสาร์-อาทิตย์) เหมือนตอนยื่น
+            const total = diffDaysOf(from, to);
+            let count = 0;
+            for (let i = 0; i <= total; i += 1) {
+                const dow = new Date(Date.parse(`${from}T00:00:00Z`) + i * 86400000).getUTCDay();
+                if (dow !== 0 && dow !== 6)
+                    count += 1;
+            }
+            newDays = count;
+        }
+        if (!(newDays > 0))
+            throw httpError(400, 'ช่วงวันใหม่ต้องมีอย่างน้อย 1 วันทำการ');
+        await conn.execute(`UPDATE employee_requests
+          SET start_date = ?, end_date = ?, days = ?, record_version = record_version + 1
+        WHERE id = ? AND company_id = ? AND record_version = ?`, [from, to, Number(newDays.toFixed(2)), id, companyId, expectedVersion]);
+        await conn.execute(`INSERT INTO employee_request_edit_logs
+        (request_id, edited_by, old_start_date, old_end_date, old_days, new_start_date, new_end_date, new_days, note)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, [id, me, row.start_date, row.end_date, row.days, from, to, Number(newDays.toFixed(2)), note || null]);
+        // แจ้งเตือนพนักงานเจ้าของใบว่า HR แก้ไขวันลาแล้ว
+        await notify(conn, [Number(row.employee_user_id)], id, 'leave_dates_edited');
+        await conn.commit();
+        await logActivity({
+            userId: me, module: 'documents', action: 'leave_dates_edited', entityType: 'employee_request', entityId: id,
+            details: { requestNo: row.request_no, from: row.start_date, to: row.end_date, days: row.days, newFrom: from, newTo: to, newDays },
+            ipAddress: req.ip,
+        });
+        res.json({ id, from, to, days: Number(newDays.toFixed(2)), recordVersion: expectedVersion + 1 });
     }
-    */
+    catch (error) {
+        await conn.rollback();
+        throw error;
+    }
+    finally {
+        conn.release();
+    }
 }
 // ---------- แจ้งเตือน ----------
 const approvalStageForStatus = (status) => status === 'pending_mgr' ? 'manager'
