@@ -60,6 +60,9 @@ jobs:
 
       - name: Prepare deployment branch
         run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
           git fetch origin dev-ap
 
           if git ls-remote --exit-code --heads origin deploy-cpanel; then
