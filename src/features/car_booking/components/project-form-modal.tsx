@@ -47,6 +47,8 @@ export default function ProjectFormModal({
   const [busy, setBusy] = useState(false)
 
   const editingProjectId = project?.id ?? null
+  // แสดงเฉพาะรถที่เปิดใช้งาน (เว้นแต่เป็นรถของโครงการที่กำลังแก้ไขอยู่ ให้แสดงต่อ)
+  const selectableVehicles = vehicles.filter((vehicle) => vehicle.isActive || selected.includes(vehicle.id))
   const rangeValid = Boolean(startDate && endDate && endDate >= startDate)
 
   const responsibleSelected = employees.find((employee) => String(employee.id) === responsibleUserId) ?? null
@@ -177,7 +179,7 @@ export default function ProjectFormModal({
         <div className="cb-full">
           <label>เลือกรถ (เลือกได้มากกว่า 1 คัน) · ดูคิวการใช้งานของแต่ละคันใต้ทะเบียน</label>
           <div className="cb-carg">
-            {vehicles.length ? vehicles.map((vehicle) => {
+            {selectableVehicles.length ? selectableVehicles.map((vehicle) => {
               const conflict = rangeValid ? conflictFor(vehicle.id) : null
               const isSelected = selected.includes(vehicle.id)
               const queue = reservations
