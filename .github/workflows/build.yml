@@ -1,4 +1,3 @@
-
 name: Build DMS for cPanel
 
 on:
@@ -35,10 +34,10 @@ jobs:
             server/package-lock.json
 
       - name: Install frontend dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Install backend dependencies
-        run: npm --prefix server ci
+        run: npm --prefix server ci --ignore-scripts
 
       - name: Build frontend
         run: npm run build

@@ -116,7 +116,6 @@ export default function VehiclesView({
                 </label>
               </div>
               <CarSvg plate={vehicle.licensePlate} />
-              <h3>{vehicle.licensePlate}</h3>
               <small className="cb-vehicle-type">{vehicle.vehicleType}</small>
               <div className="cb-vehicle-queue">
                 {vehicle.today
