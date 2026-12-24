@@ -1,0 +1,94 @@
+
+name: Build DMS for cPanel
+
+on:
+  push:
+    branches:
+      - dev-ap
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dms-cpanel-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          ref: dev-ap
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Install backend dependencies
+        run: npm --prefix server ci
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Check backend TypeScript
+        run: npm --prefix server run typecheck
+
+      - name: Build backend
+        run: |
+          rm -rf server/dist
+          npm --prefix server run build
+
+      - name: Preserve build output
+        run: |
+          tar -czf "$RUNNER_TEMP/dms-build.tar.gz" \
+            dist server/dist
+
+          rm -rf dist server/dist server/public
+
+      - name: Prepare deployment branch
+        run: |
+          git fetch origin dev-ap
+
+          if git ls-remote --exit-code --heads origin deploy-cpanel; then
+            git switch -c deploy-cpanel --track origin/deploy-cpanel
+            git merge --no-edit origin/dev-ap
+          else
+            git switch -c deploy-cpanel
+          fi
+
+      - name: Install build output
+        run: |
+          tar -xzf "$RUNNER_TEMP/dms-build.tar.gz"
+
+          mkdir -p server/public
+          cp -a dist/. server/public/
+
+          rm -rf dist
+
+      - name: Commit deployment files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -f server/public server/dist
+
+          if git diff --cached --quiet; then
+            echo "No deployment changes."
+          else
+            git commit -m "build: update cPanel production files"
+            git push origin deploy-cpanel
+          fi
