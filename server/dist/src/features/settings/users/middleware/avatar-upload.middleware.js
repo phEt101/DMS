@@ -85,6 +85,11 @@ export function deleteAvatarFile(relativePath) {
 export function avatarUrlOf(relativePath) {
     if (!relativePath)
         return null;
+    // อย่าส่ง URL ของรูปที่ไม่มีอยู่จริงกลับไปให้ browser เพราะจะทำให้ทุกหน้าขึ้น 404
+    // (เช่น path ค้างจากการ import ฐานข้อมูลหรือไฟล์ถูกลบไปแล้ว) ให้ UI ใช้ตัวอักษรย่อแทน
+    const storedPath = path.resolve(avatarDirectory, relativePath);
+    if (!storedPath.startsWith(`${avatarDirectory}${path.sep}`) || !existsSync(storedPath))
+        return null;
     const fileName = path.basename(relativePath);
     // รูปแบบทั้งเก่าและใหม่: ตัวเลขสุดท้ายของชื่อไฟล์ก่อนนามสกุล = user id (เช่น สมชาย-3.png, user-3.png, hr-user-a-3.png)
     const userId = fileName.match(/^(?:user-)?(?:.*-)?(\d+)\.\w+$/)?.[1];
