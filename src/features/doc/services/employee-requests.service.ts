@@ -41,7 +41,7 @@ export type ApiListRow = {
   submitterAvatarUrl?: string | null
 }
 export type ApiSignature = { stage: 'submitter' | 'manager' | 'executive' | 'hr'; action: string; signerName: string; signatureImage: string | null; note: string | null; signedAt: string; signerAvatarUrl?: string | null }
-export type ApiDetail = ApiListRow & { detail: Record<string, unknown> | null; signatures: ApiSignature[]; canApprove: boolean; canCancel: boolean; canEdit?: boolean; canViewMedicalCertificate: boolean; canEditLeaveDates?: boolean; editLogs?: ApiEditLog[]; reviewHistory?: ApiReviewRound[]; flow?: { stages: Array<'manager' | 'executive' | 'hr'>; recordAfterStage: string | null } | null }
+export type ApiDetail = ApiListRow & { detail: Record<string, unknown> | null; signatures: ApiSignature[]; canApprove: boolean; canCancel: boolean; canEdit?: boolean; canViewMedicalCertificate: boolean; canEditRequestDates?: boolean; editLogs?: ApiEditLog[]; reviewHistory?: ApiReviewRound[]; flow?: { stages: Array<'manager' | 'executive' | 'hr'>; recordAfterStage: string | null } | null }
 export type ApiEditLog = { oldStartDate: string | null; oldEndDate: string | null; oldDays: number | null; newStartDate: string | null; newEndDate: string | null; newDays: number | null; note: string | null; editedAt: string; editorName: string | null }
 /** รอบการพิจารณาที่ปิดไปแล้ว (ถูกไม่อนุมัติ) ก่อนยื่นแก้ไขเอกสารฉบับเดิม */
 export type ApiReviewRound = {
@@ -114,8 +114,8 @@ export const decideRequest = (id: number, action: 'approve' | 'reject', data: { 
 export const rejectRequest = (id: number, note: string, recordVersion: number) => call<{ id: number; status: Status; recordVersion: number }>(`/${id}/reject`, body({ note, recordVersion }))
 export const cancelRequest = (id: number, recordVersion: number) => call<{ id: number; status: 'cancelled'; recordVersion: number }>(`/${id}/cancel`, body({ recordVersion }))
 // HR แก้ไขวันลา (เช่น เลื่อนวันพักร้อนที่ยื่นไว้แล้วไปเป็นวันใหม่ภายหลัง)
-export const updateLeaveDates = (id: number, data: { from: string; to: string; note?: string; recordVersion: number }) =>
-  call<{ id: number; from: string; to: string; days: number; recordVersion: number }>(`/${id}/leave-dates`, { method: 'PUT', body: JSON.stringify(data) })
+export const updateRequestDates = (id: number, data: { from: string; to: string; note?: string; recordVersion: number }) =>
+  call<{ id: number; from: string; to: string; days: number | null; recordVersion: number }>(`/${id}/request-dates`, { method: 'PUT', body: JSON.stringify(data) })
 export const validateRequestDryRun = (kind: DocKind, values: FormValues) => call<{ checks: ApiCheck[] }>('/validate', body({ kind, values: apiValues(values) }))
 export const listNotifications = (companyId?: number) => call<ApiNotification[]>('/notifications', {}, companyId)
 export const markNotificationsRead = (id?: number, companyId?: number) => call<void>('/notifications/read', body(id === undefined ? {} : { id }), companyId)

@@ -293,6 +293,19 @@
         "editedBy": "Edited by",
         "savedToast": "Leave dates updated"
       },
+      "editRequestDates": {
+        "open": "Edit dates",
+        "title": "Edit dates",
+        "outingTitle": "Edit off-site dates",
+        "note": "Reason for change",
+        "notePlaceholder": "e.g. The employee's schedule changed",
+        "help": "The change is logged with an audit history and the employee is notified immediately.",
+        "save": "Save changes",
+        "saving": "Saving...",
+        "history": "Date change history",
+        "editedBy": "Edited by",
+        "savedToast": "Dates updated"
+      },
       "close": "Close"
     },
     "submission": {
@@ -597,6 +610,7 @@
       "emailToggle": "Email notifications",
       "readAll": "Mark all as read",
       "leaveDatesEdited": "HR updated your leave dates — please review the request",
+      "requestDatesEdited": "HR updated the dates in your request — please review the details",
       "taxCertificateTitle": "{name} requested 50 bis for {year}",
       "taxCertificateBody": "Reason: {reason}",
       "inApp": "In-app",
