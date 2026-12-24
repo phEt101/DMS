@@ -1347,7 +1347,7 @@ export default function DocumentPage({ translations, view = 'all', language = 't
       canEdit={USE_DB ? selectedDocument.kind !== 'leave' && Boolean(detail?.canEdit) : false}
       canResubmit={Boolean(USE_DB && canSubmitDocuments && user && selectedDocument.kind !== 'leave' && selectedDocument.employeeUserId === user.id && selectedDocument.status === 'rejected')}
       canViewMedicalCertificate={USE_DB ? Boolean(detail?.canViewMedicalCertificate) : false}
-      canEditRequestDates={USE_DB ? Boolean(detail?.canEditRequestDates) : false}
+      canEditRequestDates={USE_DB ? Boolean(detail?.canEditRequestDates) && !['rejected', 'cancelled'].includes(selectedDocument.status) : false}
       editLogs={detail?.editLogs ?? []}
       onClose={() => setSelectedDocumentId(null)}
       onSign={() => setSigningDocumentId(selectedDocument.id)}
