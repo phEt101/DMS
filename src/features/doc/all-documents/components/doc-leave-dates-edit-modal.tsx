@@ -27,28 +27,28 @@ export default function DocLeaveDatesEditModal({ open, documentTitle, documentNo
       <h2 className="dms-modal-title" id="leave-edit-title">{c.detail.editLeaveDates.title}</h2>
       <p className="dms-modal-subtitle">{documentNo} · {documentTitle}</p>
       <button type="button" className="modal-close documents-detail-close" aria-label={c.detail.close} onClick={onClose} disabled={submitting}>×</button>
-      <div className="dms-create-doc-body documents-detail-body">
-        <div className="dms-pm-create-grid">
-          <label className="dms-form-field">
+      <div className="dms-create-doc-body documents-detail-body documents-leave-edit-body">
+        <div className="documents-leave-edit-date-grid">
+          <label className="dms-form-field documents-leave-edit-field">
             <span className="dms-form-label">{c.fieldLabels.from}</span>
             <input className="dms-form-input" type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
           </label>
-          <label className="dms-form-field">
+          <label className="dms-form-field documents-leave-edit-field">
             <span className="dms-form-label">{c.fieldLabels.to}</span>
             <input className="dms-form-input" type="date" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} />
           </label>
         </div>
-        <label className="dms-form-field dms-form-field--full">
+        <label className="dms-form-field documents-leave-edit-note-field">
           <span className="dms-form-label">{c.detail.editLeaveDates.note}</span>
           <input className="dms-form-input" value={note} maxLength={500} placeholder={c.detail.editLeaveDates.notePlaceholder} onChange={(event) => setNote(event.target.value)} />
         </label>
         <p className="documents-edit-leave-help">{c.detail.editLeaveDates.help}</p>
-        <div className="documents-detail-actions">
-          <button type="button" className="dms-create-btn" disabled={!valid || submitting} onClick={() => onConfirm({ from, to, note })}>
-            {submitting ? c.detail.editLeaveDates.saving : c.detail.editLeaveDates.save}
-          </button>
-          <button type="button" className="dms-back-btn" onClick={onClose} disabled={submitting}>{c.messages.cancel}</button>
-        </div>
+      </div>
+      <div className="documents-leave-edit-footer">
+        <button type="button" className="dms-back-btn documents-leave-edit-cancel" onClick={onClose} disabled={submitting}>{c.messages.cancel}</button>
+        <button type="button" className="dms-create-btn documents-leave-edit-save" disabled={!valid || submitting} onClick={() => onConfirm({ from, to, note })}>
+          {submitting ? c.detail.editLeaveDates.saving : c.detail.editLeaveDates.save}
+        </button>
       </div>
     </section>
   </div>

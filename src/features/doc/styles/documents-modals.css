@@ -735,6 +735,19 @@
   font-weight: 800;
 }
 
+.documents-detail-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+}
+
+.documents-detail-section-head h3 {
+  min-width: 0;
+  margin-bottom: 0;
+}
+
 .documents-readonly-field {
   min-width: 0;
 }

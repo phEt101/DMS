@@ -239,3 +239,37 @@
     flex: 1 1 0;
   }
 }
+
+@media (max-width: 640px) {
+  .documents-detail-section-head {
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .documents-detail-section-head .documents-leave-edit-actions .dms-back-btn {
+    min-height: 36px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+
+  .documents-leave-edit-body {
+    gap: 16px;
+    padding: 18px !important;
+  }
+
+  .documents-leave-edit-date-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .documents-leave-edit-footer {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 12px 18px calc(18px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .documents-leave-edit-footer > button {
+    width: 100%;
+  }
+}

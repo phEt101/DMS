@@ -159,10 +159,14 @@ export default function DocAllDocumentsDetail({ document: doc, policy, detailVal
           </div>
         </div>
         <div className="dms-pm-create-grid"><DetailField label={c.detail.fullName} value={doc.employee} /><DetailField label={c.detail.department} value={doc.department} /><DetailField label={c.detail.kind} value={kindTitle} /><DetailField label={c.detail.date} value={dateText(doc.date)} /><DetailField label={c.detail.number} value={doc.no} /><DetailField label={c.detail.status} value={statusLabel} /></div></section>
-      <section className="dms-pm-create-section documents-detail-section"><h3>{c.detail.request}</h3><div className="dms-pm-create-grid">
-        {canEditLeaveDates && <div className="dms-form-field documents-leave-edit-actions dms-form-field--full">
-          <button type="button" className="dms-back-btn" onClick={onEditLeaveDates}><FaPenNib /> {c.detail.editLeaveDates.open}</button>
-        </div>}
+      <section className="dms-pm-create-section documents-detail-section">
+        <div className="documents-detail-section-head">
+          <h3>{c.detail.request}</h3>
+          {canEditLeaveDates && <div className="documents-leave-edit-actions">
+            <button type="button" className="dms-back-btn" onClick={onEditLeaveDates}><FaPenNib /> {c.detail.editLeaveDates.open}</button>
+          </div>}
+        </div>
+        <div className="dms-pm-create-grid">
         {doc.kind === 'leave' && <>
           <DetailField label={c.fieldLabels.leaveType} value={leaveNames[String(detailValues.leaveType ?? doc.leaveType ?? '')] ?? String(detailValues.leaveType ?? doc.leaveType ?? '')} />
           {['compassionate_employee_family', 'compassionate_spouse_parent'].includes(String(detailValues.leaveType ?? doc.leaveType ?? '')) && <DetailField label={c.fieldLabels.compassionateRelation} value={c.fieldOptions[String(detailValues.compassionateRelation)] ?? ''} />}
