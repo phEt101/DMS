@@ -641,6 +641,7 @@ export async function show(req, res) {
             || (isHrMember && ['pending_hr', 'approved'].includes(row.status))),
         // HR หรือ system admin แก้ช่วงวันลาได้เฉพาะใบของผู้อื่น
         canEditRequestDates: ['leave', 'outing'].includes(row.kind)
+            && !['rejected', 'cancelled'].includes(row.status)
             && Number(row.employee_user_id) !== me
             && (isHrMember || detailIsAdmin),
         editLogs: ['leave', 'outing'].includes(row.kind) ? (await editLogsOf(id)) : [],
