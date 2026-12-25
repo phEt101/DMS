@@ -3,7 +3,7 @@ name: Build DMS for cPanel
 on:
   push:
     branches:
-      - dev-ap
+      - dev
   workflow_dispatch:
 
 permissions:
@@ -21,7 +21,7 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
         with:
-          ref: dev-ap
+          ref: dev
           fetch-depth: 0
 
       - name: Setup Node.js
@@ -62,11 +62,11 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git fetch origin dev-ap
+          git fetch origin dev
 
           if git ls-remote --exit-code --heads origin deploy-cpanel; then
             git switch -c deploy-cpanel --track origin/deploy-cpanel
-            git merge --no-edit origin/dev-ap
+            git merge --no-edit origin/dev
           else
             git switch -c deploy-cpanel
           fi
