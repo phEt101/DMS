@@ -2,7 +2,7 @@
   "sidebar": {
     "menuLabel": "จัดการเอกสาร",
     "views": {
-      "all": "เอกสารรายบุคคล",
+      "all": "ยื่นเอกสาร",
       "pending": "รออนุมัติ",
       "ledger": "สมุดบันทึกการลา",
       "calendar": "ปฏิทิน",
@@ -17,7 +17,7 @@
   "documentManagement": {
     "dateLocale": "th-TH",
     "section": "จัดการเอกสาร",
-    "allTitle": "เอกสารรายบุคคล",
+    "allTitle": "ยื่นเอกสาร",
     "pendingTitle": "รายการใบลาที่รอตรวจ",
     "ledgerTitle": "สมุดบันทึกการลา",
     "calendarTitle": "ปฏิทินกิจกรรม",
