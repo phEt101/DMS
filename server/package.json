@@ -28,7 +28,8 @@
     "multer": "^2.3.0",
     "mysql2": "^3.14.3",
     "nodemailer": "^10.6.3",
-    "react-icons": "^5.7.0"
+    "react-icons": "^5.7.0",
+    "socket.io": "^4.8.4"
   },
   "devDependencies": {
     "@types/cookie-parser": "^1.4.10",

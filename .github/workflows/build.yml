@@ -3,7 +3,7 @@ name: Build DMS for cPanel
 on:
   push:
     branches:
-      - dev-ap
+      - dev
   workflow_dispatch:
 
 permissions:
@@ -18,12 +18,14 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      # 1. Checkout source จาก dev เท่านั้น
       - name: Checkout source
         uses: actions/checkout@v4
         with:
-          ref: dev-ap
+          ref: dev
           fetch-depth: 0
 
+      # 2. Setup Node.js
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -33,64 +35,74 @@ jobs:
             package-lock.json
             server/package-lock.json
 
+      # 3. Install dependencies
       - name: Install frontend dependencies
         run: npm ci --ignore-scripts
 
       - name: Install backend dependencies
         run: npm --prefix server ci --ignore-scripts
 
+      # 4. Build frontend
       - name: Build frontend
         run: npm run build
 
+      # 5. Check backend
       - name: Check backend TypeScript
         run: npm --prefix server run typecheck
 
+      # 6. Build backend
       - name: Build backend
         run: |
           rm -rf server/dist
           npm --prefix server run build
 
-      - name: Preserve build output
+      # 7. Save complete source snapshot and build output
+      - name: Preserve source and build output
         run: |
+          git archive --format=tar origin/dev \
+            | gzip > "$RUNNER_TEMP/dms-source.tar.gz"
+
           tar -czf "$RUNNER_TEMP/dms-build.tar.gz" \
             dist server/dist
 
-          rm -rf dist server/dist server/public
-
+      # 8. Switch to deployment branch
       - name: Prepare deployment branch
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin deploy-cpanel
+          git switch -C deploy-cpanel origin/deploy-cpanel
 
-          git fetch origin dev-ap
+      # 9. Replace tracked files with source from dev
+      - name: Install source snapshot
+        run: |
+          git rm -r -f -- .
 
-          if git ls-remote --exit-code --heads origin deploy-cpanel; then
-            git switch -c deploy-cpanel --track origin/deploy-cpanel
-            git merge --no-edit origin/dev-ap
-          else
-            git switch -c deploy-cpanel
-          fi
+          tar -xzf "$RUNNER_TEMP/dms-source.tar.gz" \
+            -C "$GITHUB_WORKSPACE"
 
+      # 10. Install build output
       - name: Install build output
         run: |
           tar -xzf "$RUNNER_TEMP/dms-build.tar.gz"
 
+          rm -rf server/public
           mkdir -p server/public
           cp -a dist/. server/public/
 
           rm -rf dist
 
+      # 11. Commit deployment files
       - name: Commit deployment files
         run: |
           git config user.name "github-actions[bot]"
           git config user.email \
             "41898282+github-actions[bot]@users.noreply.github.com"
 
+          git add -A
           git add -f server/public server/dist
 
           if git diff --cached --quiet; then
             echo "No deployment changes."
           else
-            git commit -m "build: update cPanel production files"
+            git commit -m "build: update cPanel deployment from dev"
             git push origin deploy-cpanel
           fi
