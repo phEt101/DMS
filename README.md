@@ -222,6 +222,29 @@ announcements also appear in the topbar notification menu.
 Its migration creates the announcements, attachment, and read-receipt tables and
 grants the announcement module to departments.
 
+### Realtime topbar notifications
+
+The backend exposes `GET /boswell-api/v1/realtime/notifications` as a
+cookie-authenticated Server-Sent Events stream. Events contain only a
+`notifications-changed` signal; the topbar fetches employee requests, tax
+certificate notifications, announcements, and unread counts through their
+existing company-scoped APIs. No notification data or database schema is added
+to the event stream.
+
+The stream reconnects after network or server restarts. The client refreshes on
+reconnect and when returning online or to a visible tab. It also polls every
+30 seconds while the stream is unavailable and performs a two-minute
+reconciliation while connected. The latter covers missed in-memory events,
+including when Passenger routes a stream and a write to different processes.
+
+Realtime event delivery is in-process and best-effort; MySQL-backed APIs remain
+the source of truth. For cPanel/CloudLinux Passenger, verify that SSE responses
+are not buffered, proxy idle timeouts exceed the 25-second heartbeat, and the
+account permits the required concurrent connections. Multiple app processes do
+not share an event bus, so the reconciliation interval is required unless a
+shared message broker is introduced. No broker or database migration is needed
+for the current deployment.
+
 For production, build the frontend with `npm run build`, adjust the paths and
 hostname in `config/apache/boswell-dms.conf`, enable Apache's `proxy`,
 `proxy_http`, and `rewrite` modules, and run the API with a process supervisor.

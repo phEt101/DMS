@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import type { Translations } from "../locales";
 import type { AuthUser } from "../features/auth/types/auth.types";
 import type { PageKey } from "../services/routes/pageTypes";
-import { getManagementCompanyId, setManagementCompanyId } from "../services/api";
+import { apiUrl, getManagementCompanyId, setManagementCompanyId } from "../services/api";
 import { getCurrentUser } from "../features/auth/services/authService";
 import { getBadges, listNotifications, markNotificationsRead } from "../features/doc/services/employee-requests.service";
 import {
@@ -275,9 +275,9 @@ export default function Topbar({
     try { localStorage.setItem(TOPBAR_NOTIFICATION_KEY, JSON.stringify(mockNotifications)); } catch { /* mock storage is optional */ }
   }, [mockNotifications]);
 
-  // โหลดแจ้งเตือนจริงจาก DB (ตอนเปิด dropdown และ poll ทุก 30 วินาที)
+  // โหลดแจ้งเตือนจริงจาก API เดิมเมื่อได้รับ SSE signal หรือ fallback refresh
   const prevUnreadRef = useRef<number | null>(null);
-  const loadDbNotifications = async () => {
+  const loadDbNotifications = async (soundEventId?: string) => {
     const companies = notificationCompaniesFor(user)
     const companyResults = await Promise.all(companies.map(async (company) => {
       const [documentsResult, announcementsResult, taxCertificatesResult, badgesResult] = await Promise.allSettled([
@@ -316,33 +316,76 @@ export default function Topbar({
       // เสียงแจ้งเตือน: ดังเฉพาะเมื่อจำนวนที่ยังไม่อ่านเพิ่มขึ้น (ข้ามครั้งแรกหลังโหลดหน้า)
       const prev = prevUnreadRef.current
       if (prev !== null && totalUnread > prev) {
-        playNotificationSound()
+        let playSound = true
+        if (soundEventId) {
+          const soundKey = `dms-topbar-notification-sound:${user.id}`
+          try {
+            if (localStorage.getItem(soundKey) === soundEventId) playSound = false
+            else localStorage.setItem(soundKey, soundEventId)
+          } catch { /* Sound de-duplication is optional when storage is unavailable. */ }
+        }
+        if (playSound) playNotificationSound()
         setBellPing(true)
       }
       prevUnreadRef.current = totalUnread
     }
   };
-  // Badge + dropdown แจ้งเตือน + โปรไฟล์ (Topbar): รีเฟรชเมื่อ "มีการกระทำ" เท่านั้น (ไม่ poll ตามเวลา)
+  // Badge + dropdown: SSE เป็นช่องทางหลัก; ใช้ fallback และ reconciliation กัน event ที่พลาด
   // - dms:doc-data-changed : ยื่น/อนุมัติ/ปฏิเสธ/ยกเลิก/อ่านแจ้งเตือน ฯลฯ → badge + dropdown + bell อัปเดตทันที
   // - dms:user-updated     : บันทึกข้อมูล/รูปโปรไฟล์พนักงานเสร็จ → Topbar ชื่อ+รูปใหม่ทันที (ผ่าน auth provider)
   // ปิดท้าย: กลับมาที่แท็บ/โฟกัสหน้าต่างก็รีเฟรชครั้งเดียว (ไม่รบกวนระหว่างใช้งาน)
   useEffect(() => {
-    const refresh = () => { loadDbNotifications() }
+    const refresh = () => { void loadDbNotifications() }
+    let fallbackTimer: number | undefined
+    const reconciliationTimer = window.setInterval(refresh, 120_000)
+    const startFallbackPolling = () => {
+      if (fallbackTimer !== undefined) return
+      fallbackTimer = window.setInterval(refresh, 30_000)
+    }
+    const stopFallbackPolling = () => {
+      if (fallbackTimer === undefined) return
+      window.clearInterval(fallbackTimer)
+      fallbackTimer = undefined
+    }
+    let eventSource: EventSource | null = null
+    if (typeof EventSource !== "undefined") {
+      eventSource = new EventSource(apiUrl("/realtime/notifications"), { withCredentials: true })
+      eventSource.addEventListener("open", () => {
+        stopFallbackPolling()
+        refresh()
+      })
+      eventSource.addEventListener("notifications-changed", (event) => {
+        const message = event as MessageEvent<string>
+        void loadDbNotifications(message.lastEventId)
+      })
+      eventSource.addEventListener("session-expired", () => {
+        eventSource?.close()
+        startFallbackPolling()
+      })
+      eventSource.onerror = startFallbackPolling
+    } else {
+      startFallbackPolling()
+    }
     const onVisible = () => { if (!document.hidden) refresh() }
     refresh()
     window.addEventListener('dms:doc-data-changed', refresh)
     window.addEventListener('dms:announcement-data-changed', refresh)
     window.addEventListener('dms:user-updated', refresh)
+    window.addEventListener('online', refresh)
     window.addEventListener('focus', onVisible)
     document.addEventListener('visibilitychange', onVisible)
     return () => {
+      eventSource?.close()
+      stopFallbackPolling()
+      window.clearInterval(reconciliationTimer)
       window.removeEventListener('dms:doc-data-changed', refresh)
       window.removeEventListener('dms:announcement-data-changed', refresh)
       window.removeEventListener('dms:user-updated', refresh)
+      window.removeEventListener('online', refresh)
       window.removeEventListener('focus', onVisible)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [language, availableCompaniesSignature, user.company?.id, canReadAnnouncements]);
+  }, [language, availableCompaniesSignature, user.company?.id, user.id, canReadAnnouncements]);
   useEffect(() => { if (notificationsOpen) { setBellPing(false); loadDbNotifications(); } }, [notificationsOpen, availableCompaniesSignature, user.company?.id, language, canReadAnnouncements]);
 
   // ปิด dropdown เลือกบริษัทเมื่อคลิกนอกเมนูหรือกด Esc
