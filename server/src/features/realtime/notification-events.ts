@@ -22,6 +22,7 @@ const streamsByUser = new Map<number, Set<NotificationStream>>();
 const streamsBySession = new Map<number, Set<NotificationStream>>();
 
 export function openNotificationStream(userId: number, sessionId: number, response: NotificationResponse): () => void {
+  console.log(`[SSE] Opening stream for user ${userId}, session ${sessionId}`);
   let stream: NotificationStream | undefined;
   const heartbeat = setInterval(() => {
     if (stream) writeToStream(stream, ": keep-alive\n\n");
@@ -35,6 +36,7 @@ export function openNotificationStream(userId: number, sessionId: number, respon
     cleanup: () => {},
   };
   stream.cleanup = () => {
+    console.log(`[SSE] Closing stream for user ${userId}, session ${sessionId}`);
     clearInterval(heartbeat);
     const userStreams = streamsByUser.get(userId);
     userStreams?.delete(stream);
@@ -81,9 +83,14 @@ function writeToStream(stream: NotificationStream, chunk: string): void {
 export function emitNotificationChanged(userIds: number[]): void {
   const eventId = randomUUID();
   const event = `id: ${eventId}\nevent: notifications-changed\ndata: {}\n\n`;
-  for (const userId of new Set(userIds)) {
+  const uniqueUserIds = new Set(userIds);
+  console.log(`[SSE] Emitting notifications-changed to ${uniqueUserIds.size} users:`, Array.from(uniqueUserIds));
+  for (const userId of uniqueUserIds) {
     if (!Number.isSafeInteger(userId) || userId < 1) continue;
-    for (const stream of streamsByUser.get(userId) ?? []) {
+    const streams = streamsByUser.get(userId);
+    const streamCount = streams ? streams.size : 0;
+    console.log(`[SSE] User ${userId} has ${streamCount} active streams`);
+    for (const stream of streams ?? []) {
       writeToStream(stream, event);
     }
   }

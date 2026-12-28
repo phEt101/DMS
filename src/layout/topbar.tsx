@@ -357,6 +357,8 @@ export default function Topbar({
       eventSource.addEventListener("notifications-changed", (event) => {
         const message = event as MessageEvent<string>
         void loadDbNotifications(message.lastEventId)
+        // เมื่อ permissions เปลี่ยน → refresh user data เพื่ออัพเดตปุ่มต่างๆ ทันที
+        window.dispatchEvent(new Event('dms:user-updated'))
       })
       eventSource.addEventListener("session-expired", () => {
         eventSource?.close()
