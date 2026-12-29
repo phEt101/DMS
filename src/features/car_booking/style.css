@@ -1314,6 +1314,103 @@
   color: var(--cb-tx);
 }
 
+.car-booking-page .cb-sign-row {
+  display: none;
+}
+
+.car-booking-page .cb-sign-slot {
+  flex: 1 1 180px;
+  text-align: center;
+}
+
+/* แบบฟอร์มบันทึกการใช้รถ (จำลองตามโปรโตไทป์ .frm) */
+.car-booking-page .cb-frm-table {
+  min-width: 1100px;
+  font-size: 12px;
+}
+
+.car-booking-page .cb-frm-table td,
+.car-booking-page .cb-frm-table th {
+  border: 1px solid #444;
+  padding: 5px 7px;
+}
+
+.car-booking-page .cb-frm-table th {
+  background: var(--cb-bg);
+}
+
+.car-booking-page .cb-frm-table tr.cb-flag td {
+  background: #fff6d6;
+}
+
+.car-booking-page .cb-frm-note {
+  display: block;
+  color: var(--cb-mu);
+  font-size: 10.5px;
+}
+
+.car-booking-page .cb-frm-flag-note {
+  display: block;
+  color: #8a4b00;
+  font-size: 10.5px;
+}
+
+.car-booking-page .cb-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 10px;
+  font-size: 12.5px;
+}
+
+.car-booking-page .cb-pager button {
+  padding: 6px 12px;
+  border: 1px solid var(--cb-bd);
+  border-radius: 8px;
+  background: var(--cb-card);
+  color: var(--cb-tx);
+  font: inherit;
+  cursor: pointer;
+}
+
+.car-booking-page .cb-pager button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.car-booking-page .cb-frm-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  align-items: flex-start;
+  margin-top: 16px;
+}
+
+.car-booking-page .cb-frm-foot table {
+  flex: 0 1 460px;
+}
+
+.car-booking-page .cb-frm-noteblock {
+  flex: 1 1 260px;
+  font-size: 12.5px;
+  line-height: 1.8;
+}
+
+.car-booking-page tr.cb-click {
+  cursor: pointer;
+}
+
+.car-booking-page tr.cb-click:hover td {
+  background: var(--cb-pl);
+}
+
+.car-booking-page tr.cb-click.on td {
+  background: var(--cb-pl);
+  color: var(--cb-pr);
+  font-weight: 700;
+}
+
 .cb-paper--export {
   --cb-bg: #eef0f6;
   --cb-card: #ffffff;

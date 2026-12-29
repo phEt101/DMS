@@ -22,7 +22,7 @@ const streamsByUser = new Map<number, Set<NotificationStream>>();
 const streamsBySession = new Map<number, Set<NotificationStream>>();
 
 export function openNotificationStream(userId: number, sessionId: number, response: NotificationResponse): () => void {
-  console.log(`[SSE] Opening stream for user ${userId}, session ${sessionId}`);
+  // console.log(`[SSE] Opening stream for user ${userId}, session ${sessionId}`);
   let stream: NotificationStream | undefined;
   const heartbeat = setInterval(() => {
     if (stream) writeToStream(stream, ": keep-alive\n\n");
@@ -36,7 +36,7 @@ export function openNotificationStream(userId: number, sessionId: number, respon
     cleanup: () => {},
   };
   stream.cleanup = () => {
-    console.log(`[SSE] Closing stream for user ${userId}, session ${sessionId}`);
+    // console.log(`[SSE] Closing stream for user ${userId}, session ${sessionId}`);
     clearInterval(heartbeat);
     const userStreams = streamsByUser.get(userId);
     userStreams?.delete(stream);

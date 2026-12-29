@@ -9,16 +9,10 @@ import {
   type ReportTripRow,
 } from './report-model'
 
-const COLUMN_WIDTHS = [6, 10, 10, 18, 11, 16, 10, 10, 10, 9, 9, 10, 9, 9, 11, 20, 18]
-const DOC_HEADERS_A = [
-  'ลำดับ', 'วันที่ใช้รถ', null, 'ผู้ใช้รถ', 'ทะเบียน', 'ปลายทาง',
-  'เลขไมล์ (กม.)', null, null, 'น้ำมัน', null, null, 'สูตรคำนวณ', null, null,
-  'สภาพรถ', 'ลายเซ็นอนุมัติคืนรถ (HR)',
-]
-const DOC_HEADERS_B = [
-  null, 'ตั้งแต่', 'ถึง', null, null, null,
-  'ก่อน', 'หลัง', 'ระยะทาง', 'ก่อน', 'หลัง', 'เติม (บาท)',
-  'ใช้ไป (%)', '฿ ต่อ กม.', 'ต้นทุนประมาณ (฿)', null, null,
+const COLUMN_WIDTHS = [10, 10, 11, 11, 34, 34, 8, 10, 10, 10, 9, 9, 9, 10, 8, 8, 9, 14, 12, 16]
+const XLSX_HEADERS = [
+  'เลขอ้างอิง', 'วันที่เริ่ม', 'วันที่สิ้นสุด', 'โครงการ', 'SO', 'ผู้รับผิดชอบ', 'ทะเบียน', 'ผู้ใช้รถ', 'ปลายทาง',
+  'ไมล์ก่อน', 'ไมล์หลัง', 'ระยะทาง (กม.)', 'น้ำมันก่อน', 'น้ำมันหลัง', 'ค่าน้ำมัน (บาท)', 'ผู้กรอกคืนรถ', 'ผู้อนุมัติ (HR)', 'วันที่อนุมัติ', 'ข้อสังเกต',
 ]
 const RETURNER_HEADERS = ['ชื่อ', 'จำนวนครั้ง', 'ระยะทางรวม (กม.)', 'เติมน้ำมัน (บาท)', 'ใช้ไป (%)', '฿ ต่อ กม.', 'ต้นทุนประมาณ (฿)']
 const COST_TABLE_KM = [10, 50, 100, 200, 500]
@@ -57,6 +51,7 @@ function summaryLine(model: ReportModel): string {
 function tripValues(row: ReportTripRow, rt: number): Array<string | number | null> {
   return [
     row.seq,
+    row.ref,
     shortDate(row.project.startDate),
     shortDate(row.project.endDate),
     row.crewNames,
@@ -72,13 +67,14 @@ function tripValues(row: ReportTripRow, rt: number): Array<string | number | nul
     costPerKmText(row.km, row.refuel),
     estCostText(row.km, rt),
     row.condition.length ? `ไม่ปกติ: ${row.condition.join(' | ')}` : 'ปกติ',
+    row.pv.returnFilledByName ?? '-',
     `${row.hrName} · อนุมัติคืนรถ ${shortDate(row.hrDate)}`,
   ]
 }
 
 function summaryValues(label: string, summary: ReportSummary, rt: number): Array<string | number | null> {
   return [
-    label, null, null, null, null, null, null, null,
+    label, null, null, null, null, null, null, null, null,
     summary.km, null, null, summary.fl,
     summaryFuelText(summary), costPerKmText(summary.km, summary.fl), estCostText(summary.km, rt),
     null, null,
@@ -89,143 +85,67 @@ export async function exportReportExcel(model: ReportModel) {
   const { default: ExcelJS } = await import('exceljs')
   const workbook = new ExcelJS.Workbook()
   workbook.creator = 'Boswell DMS'
-  workbook.title = 'รายงานสรุปการใช้รถ'
+  workbook.title = 'รายงานการใช้รถ'
   const sheet = workbook.addWorksheet('รายงานการใช้รถ', {
-    views: [{ showGridLines: false }],
+    views: [{ state: 'frozen', ySplit: 1 }],
     pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
   })
   sheet.columns = COLUMN_WIDTHS.map((width) => ({ width }))
 
-  const border = { style: 'thin' as const, color: { argb: 'FF000000' } }
-  const box = { top: border, bottom: border, left: border, right: border }
+  const header = sheet.addRow(XLSX_HEADERS)
+  header.eachCell((cell) => {
+    cell.font = { name: 'Tahoma', size: 9, bold: true }
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE9E9E9' } }
+    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }
+  })
 
-  const addMergedLine = (text: string, opts: { size?: number; bold?: boolean; align?: 'left' | 'center' | 'right' } = {}) => {
-    const row = sheet.addRow([text])
-    sheet.mergeCells(row.number, 1, row.number, 17)
-    const cell = sheet.getCell(row.number, 1)
-    cell.font = { name: 'Tahoma', size: opts.size ?? 10, bold: opts.bold ?? false }
-    cell.alignment = { horizontal: opts.align ?? 'left', vertical: 'middle', wrapText: true }
-    return row
-  }
-
-  addMergedLine(model.companyName, { size: 16, bold: true, align: 'center' })
-  addMergedLine('รายงานสรุปการใช้รถ', { size: 13, bold: true, align: 'center' })
-  addMergedLine(`รูปแบบ: ${model.formatLabel} · ${model.filterLabel}`)
-  addMergedLine(`ช่วงวันที่เริ่มใช้รถ: ${model.dateRangeLabel} · จำนวนรถที่คืนแล้ว ${model.totals.n} คัน`)
-  addMergedLine(`ระยะทางรวม ${numberText(model.totals.km)} กม. · เติมน้ำมันรวม ฿${numberText(model.totals.fl)} · สภาพรถไม่ปกติ ${model.abnormalCount} รายการ`)
-  addMergedLine(summaryLine(model), { bold: true })
-
-  if (model.groups.length) {
-    sheet.addRow([])
-    addMergedLine('สรุปต้นทุนน้ำมัน (ตามตัวกรองที่เลือก)', { bold: true })
-    const kv = fuelKvLines(model)
-    const kvHeader = sheet.addRow(kv.map(([key]) => key))
-    const kvValues = sheet.addRow(kv.map(([, value]) => value))
-    for (const row of [kvHeader, kvValues]) {
-      row.eachCell((cell) => {
-        cell.font = { name: 'Tahoma', size: 10, bold: row === kvHeader }
-        cell.border = box
-        cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }
-      })
-    }
-    formulaLines(model).forEach((line) => addMergedLine(line, { size: 9 }))
-    if (model.rt) {
-      const costHeader = sheet.addRow(['ระยะทาง', ...COST_TABLE_KM.map((km) => `${km} กม.`)])
-      const costRow = sheet.addRow(['ต้นทุนน้ำมัน ≈ ฿', ...COST_TABLE_KM.map((km) => Math.round(km * model.rt))])
-      for (const row of [costHeader, costRow]) {
-        row.eachCell((cell) => {
-          cell.font = { name: 'Tahoma', size: 10, bold: row === costHeader }
-          cell.border = box
-          cell.alignment = { horizontal: 'center', vertical: 'middle' }
-        })
-      }
-    }
-    addMergedLine(FUEL_HINT, { size: 9 })
-  }
-
-  sheet.addRow([])
-
-  if (model.groups.length) {
-    const headerA = sheet.addRow(DOC_HEADERS_A)
-    const headerB = sheet.addRow(DOC_HEADERS_B)
-    for (const row of [headerA, headerB]) {
-      row.eachCell((cell) => {
-        cell.font = { name: 'Tahoma', size: 9, bold: true }
-        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE9E9E9' } }
-        cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }
-        cell.border = box
-      })
-    }
-    sheet.mergeCells(headerA.number, 2, headerA.number, 3)
-    sheet.mergeCells(headerA.number, 7, headerA.number, 9)
-    sheet.mergeCells(headerA.number, 10, headerA.number, 12)
-    sheet.mergeCells(headerA.number, 13, headerA.number, 15)
-    for (const column of [1, 4, 5, 6, 16, 17]) {
-      sheet.mergeCells(headerA.number, column, headerB.number, column)
-    }
-
-    for (const group of model.groups) {
-      const groupRow = addMergedLine(`${group.label} · ${group.meta}`, { bold: true })
-      groupRow.eachCell((cell) => {
-        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFECE9FF' } }
-        cell.font = { name: 'Tahoma', size: 10, bold: true, color: { argb: 'FF4F3BE0' } }
-      })
-      for (const trip of group.rows) {
-        const row = sheet.addRow(tripValues(trip, model.rt))
-        row.height = 26
-        row.eachCell((cell, column) => {
-          cell.font = { name: 'Tahoma', size: 9 }
-          cell.alignment = { horizontal: column === 4 || column === 6 || column === 16 ? 'left' : 'center', vertical: 'middle', wrapText: true }
-          cell.border = box
-          if (typeof cell.value === 'number' && [7, 8, 9, 12].includes(column)) cell.numFmt = '#,##0'
-        })
-      }
-      const subtotal = sheet.addRow(summaryValues(`รวม ${group.label}: ${group.summary.n} คัน`, group.summary, model.rt))
-      sheet.mergeCells(subtotal.number, 1, subtotal.number, 8)
-      subtotal.eachCell((cell) => {
-        cell.font = { name: 'Tahoma', size: 9, bold: true }
-        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE9E9E9' } }
-        cell.alignment = { horizontal: 'center', vertical: 'middle' }
-        cell.border = box
-      })
-      subtotal.getCell(1).alignment = { horizontal: 'right', vertical: 'middle' }
-    }
-    const grand = sheet.addRow(summaryValues(`รวมทั้งหมด: ${model.totals.n} รายการ`, model.totals, model.rt))
-    sheet.mergeCells(grand.number, 1, grand.number, 8)
-    grand.eachCell((cell) => {
-      cell.font = { name: 'Tahoma', size: 10, bold: true }
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFECE9FF' } }
-      cell.alignment = { horizontal: 'center', vertical: 'middle' }
-      cell.border = box
+  const rows = model.groups.flatMap((group) => group.rows)
+  for (const trip of rows) {
+    const start = new Date(Date.parse(`${trip.project.startDate.slice(0, 10)}T00:00:00Z`))
+    const end = new Date(Date.parse(`${trip.project.endDate.slice(0, 10)}T00:00:00Z`))
+    const approved = trip.hrDate ? new Date(Date.parse(`${trip.hrDate.slice(0, 10)}T00:00:00Z`)) : null
+    const row = sheet.addRow([
+      trip.ref,
+      start,
+      end,
+      trip.project.name,
+      trip.project.soNumber ?? '',
+      trip.project.responsibleName,
+      trip.pv.licensePlate,
+      trip.crewNames,
+      trip.pv.destination ?? '',
+      trip.pv.preOdometer ?? null,
+      trip.pv.returnOdometer ?? null,
+      trip.km,
+      trip.preFuelText,
+      trip.returnFuelText,
+      trip.refuel || null,
+      trip.pv.returnFilledByName ?? '',
+      trip.hrName,
+      approved,
+      trip.condition.join(', '),
+    ])
+    row.eachCell((cell, column) => {
+      cell.font = { name: 'Tahoma', size: 9 }
+      cell.alignment = { horizontal: [1, 4, 7, 9, 19].includes(column) ? 'left' : 'center', vertical: 'middle', wrapText: true }
+      if ([2, 3, 18].includes(column)) cell.numFmt = 'dd/mm/yyyy'
+      if (typeof cell.value === 'number' && [10, 11, 12, 15].includes(column)) cell.numFmt = '#,##0'
     })
-    grand.getCell(1).alignment = { horizontal: 'right', vertical: 'middle' }
+    if (trip.condition.length) {
+      row.eachCell((cell) => {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF6D6' } }
+      })
+    }
+  }
+
+  if (rows.length) {
+    sheet.autoFilter = {
+      from: { row: 1, column: 1 },
+      to: { row: 1, column: XLSX_HEADERS.length },
+    }
   } else {
-    addMergedLine('ยังไม่มีรายการที่ HR อนุมัติคืนรถตามตัวกรองที่เลือก (รายการจะเข้ารายงานเมื่อ HR ตรวจรับรถแล้ว)', { align: 'center' })
-  }
-
-  if (model.perReturner.length) {
     sheet.addRow([])
-    addMergedLine('สรุปตามผู้กรอกข้อมูลคืนรถ', { bold: true, size: 11 })
-    const header = sheet.addRow(RETURNER_HEADERS)
-    header.eachCell((cell) => {
-      cell.font = { name: 'Tahoma', size: 9, bold: true }
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE9E9E9' } }
-      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }
-      cell.border = box
-    })
-    for (const returner of model.perReturner) {
-      const s = returner.summary
-      const row = sheet.addRow([
-        returner.name, s.n, s.km, s.fl,
-        summaryFuelText(s), costPerKmText(s.km, s.fl), estCostText(s.km, model.rt),
-      ])
-      row.eachCell((cell, column) => {
-        cell.font = { name: 'Tahoma', size: 9 }
-        cell.alignment = { horizontal: column === 1 ? 'left' : 'center', vertical: 'middle' }
-        cell.border = box
-        if (typeof cell.value === 'number' && [3, 4].includes(column)) cell.numFmt = '#,##0'
-      })
-    }
+    sheet.addRow(['ยังไม่มีรายการที่ HR อนุมัติคืนรถตามตัวกรองที่เลือก'])
   }
 
   const buffer = await workbook.xlsx.writeBuffer()
@@ -309,30 +229,30 @@ export async function exportReportDocx(model: ReportModel) {
       new TableRow({
         tableHeader: true,
         children: [
-          headerCell('ลำดับ'), headerCell('วันที่ใช้รถ', 2), headerCell('ผู้ใช้รถ'), headerCell('ทะเบียน'), headerCell('ปลายทาง'),
+          headerCell('ลำดับ'), headerCell('เลขอ้างอิง'), headerCell('วันที่ใช้รถ', 2), headerCell('ผู้ใช้รถ'), headerCell('ทะเบียน'), headerCell('ปลายทาง'),
           headerCell('เลขไมล์ (กม.)', 3), headerCell('น้ำมัน', 3), headerCell('สูตรคำนวณ', 3),
-          headerCell('สภาพรถ'), headerCell('ลายเซ็นอนุมัติคืนรถ (HR)'),
+          headerCell('สภาพรถ'), headerCell('ผู้กรอกคืนรถ'), headerCell('ลายเซ็นอนุมัติคืนรถ (HR)'),
         ],
       }),
       new TableRow({
         tableHeader: true,
         children: [
-          headerCell(''), headerCell('ตั้งแต่'), headerCell('ถึง'), headerCell(''), headerCell(''), headerCell(''),
+          headerCell(''), headerCell(''), headerCell('ตั้งแต่'), headerCell('ถึง'), headerCell(''), headerCell(''), headerCell(''),
           headerCell('ก่อน'), headerCell('หลัง'), headerCell('ระยะทาง'), headerCell('ก่อน'), headerCell('หลัง'), headerCell('เติม (บาท)'),
-          headerCell('ใช้ไป (%)'), headerCell('฿ ต่อ กม.'), headerCell('ต้นทุนประมาณ (฿)'), headerCell(''), headerCell(''),
+          headerCell('ใช้ไป (%)'), headerCell('฿ ต่อ กม.'), headerCell('ต้นทุนประมาณ (฿)'), headerCell(''), headerCell(''), headerCell(''),
         ],
       }),
     ]
     for (const group of model.groups) {
       tableRows.push(new TableRow({
-        children: [cell(`${group.label} · ${group.meta}`, { bold: true, align: 'left', span: 17, fill: 'ECE9FF', size: 15 })],
+        children: [cell(`${group.label} · ${group.meta}`, { bold: true, align: 'left', span: 19, fill: 'ECE9FF', size: 15 })],
       }))
       for (const trip of group.rows) {
         const values = tripValues(trip, model.rt)
         tableRows.push(new TableRow({
           cantSplit: true,
           children: values.map((value, index) => cell(value, {
-            align: index === 3 || index === 5 || index === 15 ? 'left' : 'center',
+            align: index === 4 || index === 6 || index === 16 ? 'left' : 'center',
             size: 12,
           })),
         }))
@@ -341,10 +261,10 @@ export async function exportReportDocx(model: ReportModel) {
       tableRows.push(new TableRow({
         cantSplit: true,
         children: [
-          cell(`รวม ${group.label}: ${s.n} คัน`, { bold: true, align: 'right', span: 8, fill: 'E9E9E9' }),
+          cell(`รวม ${group.label}: ${s.n} คัน`, { bold: true, align: 'right', span: 9, fill: 'E9E9E9' }),
           cell(numberText(s.km), { bold: true }), cell(''), cell(''), cell(numberText(s.fl), { bold: true }),
           cell(summaryFuelText(s), { bold: true }), cell(costPerKmText(s.km, s.fl), { bold: true }), cell(estCostText(s.km, model.rt), { bold: true }),
-          cell(''), cell(''),
+          cell(''), cell(''), cell(''),
         ],
       }))
     }
@@ -352,10 +272,10 @@ export async function exportReportDocx(model: ReportModel) {
     tableRows.push(new TableRow({
       cantSplit: true,
       children: [
-        cell(`รวมทั้งหมด: ${T.n} รายการ`, { bold: true, align: 'right', span: 8, fill: 'ECE9FF', size: 15 }),
+        cell(`รวมทั้งหมด: ${T.n} รายการ`, { bold: true, align: 'right', span: 9, fill: 'ECE9FF', size: 15 }),
         cell(numberText(T.km), { bold: true }), cell(''), cell(''), cell(numberText(T.fl), { bold: true }),
         cell(summaryFuelText(T), { bold: true }), cell(costPerKmText(T.km, T.fl), { bold: true }), cell(estCostText(T.km, model.rt), { bold: true }),
-        cell(''), cell(''),
+        cell(''), cell(''), cell(''),
       ],
     }))
     children.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: tableRows }))
