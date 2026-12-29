@@ -1411,6 +1411,46 @@
   font-weight: 700;
 }
 
+/* ตารางสรุปที่คลิกขยายได้ (เลียนแบ sumt/det ของโปรโตไทป์) */
+.car-booking-page .cb-view-tabs {
+  margin: 0 0 14px;
+}
+
+.car-booking-page .cb-sum-table {
+  min-width: 720px;
+}
+
+.car-booking-page .cb-sum-table tr.cb-gr {
+  cursor: pointer;
+}
+
+.car-booking-page .cb-sum-table tr.cb-gr:hover td {
+  background: var(--cb-pl);
+}
+
+.car-booking-page .cb-gr-toggle {
+  display: inline-block;
+  width: 16px;
+  color: #14284b;
+  font-weight: 700;
+}
+
+.car-booking-page .cb-det-cell {
+  padding: 8px;
+  background: #f4f5f8;
+}
+
+.car-booking-page .cb-det-table {
+  min-width: 0 !important;
+  width: 100%;
+  font-size: 11.5px;
+}
+
+.car-booking-page .cb-det-table td,
+.car-booking-page .cb-det-table th {
+  white-space: normal;
+}
+
 .cb-paper--export {
   --cb-bg: #eef0f6;
   --cb-card: #ffffff;

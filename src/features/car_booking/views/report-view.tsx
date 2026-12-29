@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { Fragment, useMemo, useRef, useState } from 'react'
 import { useToast } from '../../../components/toast-provider'
 import { numberText, shortDate } from '../constants'
 import {
@@ -25,9 +25,12 @@ type FlatRow = {
   startDate: string
   endDate: string
   projectName: string
-  multiCar: boolean
+  soNumber: string | null
+  responsibleName: string
+  vehicleCount: number
   crew: string[]
   plate: string
+  multiCar: boolean
   destination: string
   preOdometer: number
   returnOdometer: number
@@ -50,9 +53,12 @@ function flattenModel(model: ReportModel): FlatRow[] {
         startDate: r.project.startDate,
         endDate: r.project.endDate,
         projectName: r.project.name,
-        multiCar: r.project.vehicles.length > 1,
+        soNumber: r.project.soNumber,
+        responsibleName: r.project.responsibleName,
+        vehicleCount: r.project.vehicles.length,
         crew: r.pv.crew.map((m) => m.name),
         plate: r.pv.licensePlate,
+        multiCar: r.project.vehicles.length > 1,
         destination: r.pv.destination ?? '-',
         preOdometer: r.pv.preOdometer ?? 0,
         returnOdometer: r.pv.returnOdometer ?? 0,
@@ -97,7 +103,7 @@ function ReturnFormTable({ rows, page }: { rows: FlatRow[]; page: number }) {
     <div className="cb-sc">
       <table className="cb-doc-table cb-frm-table">
         <thead>
-          <tr>
+         <tr>
             <th rowSpan={2}>ลำดับ</th>
             <th colSpan={2}>วันที่ใช้รถ</th>
             <th rowSpan={2}>โครงการ</th>
@@ -154,6 +160,153 @@ function ReturnFormTable({ rows, page }: { rows: FlatRow[]; page: number }) {
   )
 }
 
+/** ตารางสรุปที่คลิก ▸ ขยายดูรายการย่อยได้ (เลียนแบ sumt/det ของโปรโตไทป์) */
+type ViewKey = 'p' | 'u' | 'c'
+type GroupedEntry = {
+  key: string
+  title: string
+  meta: string
+  rows: FlatRow[]
+  n: number
+  km: number
+  fl: number
+  costPerKm: string
+  badCount: number
+  projects: number
+}
+
+function groupRows(rows: FlatRow[], view: ViewKey): GroupedEntry[] {
+  const map = new Map<string, GroupedEntry>()
+  for (const row of rows) {
+    const keys = view === 'p' ? [row.ref.split('-')[0] + '|' + row.projectName] : view === 'c' ? [row.plate] : row.crew
+    for (const key of keys) {
+      const entry = map.get(key) ?? {
+        key,
+        title: view === 'p' ? row.projectName : key,
+        meta: view === 'p' ? `SO ${row.soNumber ?? '-'} · ${shortDate(row.startDate)} · ผู้รับผิดชอบ ${row.responsibleName}` : '',
+        rows: [],
+        n: 0,
+        km: 0,
+        fl: 0,
+        costPerKm: '-',
+        badCount: 0,
+        projects: 0,
+      }
+      entry.n += 1
+      entry.km += row.km
+      entry.fl += row.refuel
+      if (row.flags.length) entry.badCount += 1
+      if (view === 'p') {
+        entry.meta = `SO ${row.soNumber ?? '-'} · ${shortDate(row.startDate)} · ผู้รับผิดชอบ ${row.responsibleName}${row.vehicleCount > 1 ? ` · รถ ${row.vehicleCount} คัน` : ''}`
+      } else {
+        entry.meta = ''
+      }
+      entry.rows.push(row)
+      map.set(key, entry)
+    }
+  }
+  const list = Array.from(map.values())
+  for (const entry of list) {
+    entry.costPerKm = entry.km ? (entry.fl / entry.km).toFixed(2) : '-'
+  }
+  if (view === 'u') {
+    for (const entry of list) {
+      entry.projects = new Set(entry.rows.map((r) => r.projectName)).size
+    }
+  }
+  return list
+}
+
+function SummaryTable({ rows, view }: { rows: FlatRow[]; view: ViewKey }) {
+  const [open, setOpen] = useState('')
+  const entries = useMemo(() => groupRows(rows, view), [rows, view])
+  const headLabel = view === 'p' ? 'โครงการ' : view === 'u' ? 'ผู้ใช้รถ' : 'ทะเบียนรถ'
+
+  return (
+    <div className="cb-sc">
+      <table className="cb-doc-table cb-sum-table">
+        <thead>
+          <tr>
+            <th>{headLabel}</th>
+            {view === 'u' ? <th>โครงการ</th> : null}
+            <th>จำนวนครั้ง</th>
+            <th>ระยะทาง (กม.)</th>
+            {view !== 'u' ? <th>น้ำมัน (บาท)</th> : null}
+            {view !== 'u' ? <th>บาท/กม.</th> : null}
+            <th>ผลตรวจ</th>
+          </tr>
+        </thead>
+        <tbody>
+          {entries.map((entry) => {
+            const isOpen = open === view + entry.key
+            return (
+              <Fragment key={entry.key}>
+                <tr
+                  className="cb-gr"
+                  onClick={() => setOpen(isOpen ? '' : view + entry.key)}
+                  title="คลิกเพื่อขยาย/ยุบรายการ"
+                >
+                  <td className="l">
+                    <span className="cb-gr-toggle">{isOpen ? '▾' : '▸'}</span>{' '}
+                    <b>{entry.title}</b>
+                    {entry.meta ? <small className="cb-frm-note">{entry.meta}</small> : null}
+                  </td>
+                  {view === 'u' ? <td>{entry.projects}</td> : null}
+                  <td>{entry.n}</td>
+                  <td>{numberText(entry.km)}</td>
+                  {view !== 'u' ? <td>{numberText(entry.fl)}</td> : null}
+                  {view !== 'u' ? <td>{entry.costPerKm}</td> : null}
+                  <td>
+                    {entry.badCount ? (
+                      <span className="cb-badge cb-badge--e">ต้องตรวจ {entry.badCount}</span>
+                    ) : (
+                      <span className="cb-badge cb-badge--o">ผ่าน</span>
+                    )}
+                  </td>
+                </tr>
+                {isOpen ? (
+                  <tr>
+                    <td colSpan={view === 'u' ? 6 : 6} className="cb-det-cell">
+                      <table className="cb-doc-table cb-det-table">
+                        <thead>
+                          <tr>
+                            <th>เลขอ้างอิง</th>
+                            <th>วันที่</th>
+                            <th>{view === 'p' ? 'ผู้ใช้รถ' : 'โครงการ'}</th>
+                            <th>ทะเบียน</th>
+                            <th>ปลายทาง</th>
+                            <th>ระยะทาง</th>
+                            <th>น้ำมัน (บาท)</th>
+                            <th>ข้อสังเกต</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {entry.rows.map((row) => (
+                            <tr key={row.ref} className={row.flags.length ? 'cb-flag' : ''}>
+                              <td>{row.ref}</td>
+                              <td>{shortDate(row.startDate)}</td>
+                              <td className="l">{view === 'p' ? row.crew.join(', ') : row.projectName}</td>
+                              <td>{row.plate}</td>
+                              <td className="l">{row.destination}</td>
+                              <td>{numberText(row.km)}</td>
+                              <td>{row.refuel ? numberText(row.refuel) : '-'}</td>
+                              <td className="l">{row.flags.join(', ') || '-'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </td>
+                  </tr>
+                ) : null}
+              </Fragment>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
 export default function ReportView({
   projects,
   companyName,
@@ -169,6 +322,7 @@ export default function ReportView({
   const [crewUser, setCrewUser] = useState('')
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
+  const [view, setView] = useState<'f' | ViewKey>('f')
   const [page, setPage] = useState(0)
   const [busy, setBusy] = useState<string | null>(null)
 
@@ -209,7 +363,7 @@ export default function ReportView({
       await task()
       showToast(successMessage, 'success')
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'ส่งอกไม่สำเร็จ', 'error')
+      showToast(error instanceof Error ? error.message : 'ส่งออกไม่สำเร็จ', 'error')
     } finally {
       setBusy(null)
     }
@@ -276,52 +430,68 @@ export default function ReportView({
           </div>
         </div>
 
+        <div className="cb-tabs cb-view-tabs">
+          {([['f', 'แบบบันทึกการใช้รถ'], ['p', 'ตามโครงการ'], ['u', 'ตามผู้ใช้รถ'], ['c', 'ตามรถ']] as Array<['f' | ViewKey, string]>).map(([key, label]) => (
+            <button
+              type="button"
+              key={key}
+              className={view === key ? 'cb-on' : ''}
+              onClick={() => setView(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
         {flatRows.length ? (
-          <>
-            <ReturnFormTable rows={flatRows} page={currentPage} />
+          view === 'f' ? (
+            <>
+              <ReturnFormTable rows={flatRows} page={currentPage} />
 
-            {pageCount > 1 ? (
-              <div className="cb-pager">
-                <button type="button" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>‹ ก่อนหน้า</button>
-                <span>หน้า {currentPage + 1} / {pageCount} ({flatRows.length} รายการ)</span>
-                <button type="button" disabled={currentPage >= pageCount - 1} onClick={() => setPage(currentPage + 1)}>ถัดไป ›</button>
-              </div>
-            ) : null}
+              {pageCount > 1 ? (
+                <div className="cb-pager">
+                  <button type="button" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>‹ ก่อนหน้า</button>
+                  <span>หน้า {currentPage + 1} / {pageCount} ({flatRows.length} รายการ)</span>
+                  <button type="button" disabled={currentPage >= pageCount - 1} onClick={() => setPage(currentPage + 1)}>ถัดไป ›</button>
+                </div>
+              ) : null}
 
-            <div className="cb-frm-foot">
-              <table className="cb-doc-table cb-frm-table" style={{ minWidth: 0, width: 460 }}>
-                <thead>
-                  <tr>
-                    <th>ทะเบียน</th>
-                    <th>ครั้ง</th>
-                    <th>ระยะทาง</th>
-                    <th>น้ำมัน (บาท)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {perPlate.map((entry) => (
-                    <tr
-                      key={entry.plate}
-                      className={vehiclePlate === entry.plate ? 'cb-click on' : 'cb-click'}
-                      onClick={() => { setVehiclePlate(vehiclePlate === entry.plate ? '' : entry.plate); setPage(0) }}
-                      title="คลิกเพื่อกรองรายงานเฉพาะทะเบียนนี้"
-                    >
-                      <td>{entry.plate}</td>
-                      <td>{entry.n}</td>
-                      <td>{numberText(entry.km)}</td>
-                      <td>{numberText(entry.fl)}</td>
+              <div className="cb-frm-foot">
+                <table className="cb-doc-table cb-frm-table" style={{ minWidth: 0, width: 460 }}>
+                  <thead>
+                    <tr>
+                      <th>ทะเบียน</th>
+                      <th>ครั้ง</th>
+                      <th>ระยะทาง</th>
+                      <th>น้ำมัน (บาท)</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-              <div className="cb-frm-noteblock">
-                <b>หมายเหตุ</b><br />
-                แถวสีเหลืองคือรายการที่ต้องตรวจสอบ (เลขไมล์ไม่ต่อเนื่องหรือสภาพรถไม่ปกติ)<br />
-                ระยะทาง = เลขไมล์หลัง − เลขไมล์ก่อน<br />
-                ข้อมูลและลายเซ็นในต้นแบบนี้เป็นตัวอย่าง
+                  </thead>
+                  <tbody>
+                    {perPlate.map((entry) => (
+                      <tr
+                        key={entry.plate}
+                        className={vehiclePlate === entry.plate ? 'cb-click on' : 'cb-click'}
+                        onClick={() => { setVehiclePlate(vehiclePlate === entry.plate ? '' : entry.plate); setPage(0) }}
+                        title="คลิกเพื่อกรองรายงานเฉพาะทะเบียนี้"
+                      >
+                        <td>{entry.plate}</td>
+                        <td>{entry.n}</td>
+                        <td>{numberText(entry.km)}</td>
+                        <td>{numberText(entry.fl)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <div className="cb-frm-noteblock">
+                  <b>หมายเหตุ</b><br />
+                  แถวสีเหลืองคือรายการที่ต้องตรวจสอบ (เลขไมล์ไม่ต่อเนื่องหรือสภาพรถไม่ปกติ)<br />
+                  ระยะทาง = เลขไมล์หลัง − เลขไมล์ก่อน
+                </div>
               </div>
-            </div>
-          </>
+            </>
+          ) : (
+            <SummaryTable rows={flatRows} view={view} />
+          )
         ) : (
           <div className="cb-box" style={{ textAlign: 'center', color: 'var(--cb-mu)' }}>
             ยังไม่มีรายการที่ HR อนุมัติคืนรถตามตัวกรองที่เลือก (รายการจะเข้ารายงานเมื่อ HR ตรวจรับรถแล้ว)
