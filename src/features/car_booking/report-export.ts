@@ -319,11 +319,15 @@ async function captureReportCanvas(paper: HTMLElement | null): Promise<HTMLCanva
   const { default: html2canvas } = await import('html2canvas')
   const clone = paper.cloneNode(true) as HTMLElement
   clone.classList.add('cb-paper--export')
-  clone.style.width = '1680px'
+  clone.style.width = '1120px'
+  // ตัดปุ่มแท็บ / ปุ่มแบ่งหน้า / ปุ่มกรอง ออกจากภาพที่จะพิมพ์
+  clone.querySelectorAll<HTMLElement>('.cb-view-tabs, .cb-pager, .cb-xb, .cb-fl').forEach((el) => el.remove())
+  // เปิด scroll ให้ตารางกว้างเต็ม ไม่ถูกตัดขอบ
   clone.querySelectorAll<HTMLElement>('.cb-sc').forEach((el) => { el.style.overflow = 'visible' })
+  clone.querySelectorAll<HTMLElement>('table').forEach((el) => { el.style.minWidth = '0' })
   const host = document.createElement('div')
   host.setAttribute('aria-hidden', 'true')
-  host.style.cssText = 'position:fixed;left:-10000px;top:0;width:max-content;background:#fff;pointer-events:none'
+  host.style.cssText = 'position:fixed;left:-10000px;top:0;width:1120px;background:#fff;pointer-events:none'
   host.appendChild(clone)
   document.body.appendChild(host)
   try {

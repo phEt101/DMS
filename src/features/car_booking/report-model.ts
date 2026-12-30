@@ -71,7 +71,7 @@ export function formatLabelOf(format: ReportFormat): string {
 
 export function projectLabel(project: CarBookingProject, format: ReportFormat): string {
   const base = format === 'p'
-    ? project.name
+    ? `${project.name}${project.soNumber ? ` · ${project.soNumber}` : ''}`
     : format === 's'
       ? (project.soNumber || 'ไม่มี SO')
       : `${project.name}${project.soNumber ? ` · ${project.soNumber}` : ''}`

@@ -1100,6 +1100,20 @@
   text-align: center;
 }
 
+.car-booking-page .cb-sig-cell .cb-sig-block {
+  line-height: 1.25;
+  vertical-align: middle;
+}
+
+.car-booking-page .cb-sig-cell .cb-sig-name {
+  margin: 0;
+}
+
+.car-booking-page .cb-sig-cell .cb-sig-date {
+  margin: 0;
+  display: block;
+}
+
 .car-booking-page .cb-sig-block {
   display: inline-block;
   text-align: center;
@@ -1107,11 +1121,11 @@
 
 .car-booking-page .cb-signature-img--sig {
   display: block;
-  margin: 0 auto 6px auto;
-  max-width: 240px;
-  max-height: 80px;
+  margin: 0 auto 2px auto;
+  max-width: 110px;
+  max-height: 34px;
   object-fit: contain;
-  border-radius: 8px;
+  border-radius: 6px;
   background: #fff;
   border: 1px solid var(--cb-bd);
 }
@@ -1307,7 +1321,10 @@
 }
 
 .car-booking-page .cb-paper {
-  padding: 18px;
+  width: 1120px;
+  max-width: 100%;
+  margin: 0 auto;
+  padding: 18px 20px;
   border: 1px solid var(--cb-bd);
   border-radius: 18px;
   background: var(--cb-card);
@@ -1452,6 +1469,7 @@
 }
 
 .cb-paper--export {
+  width: 1120px !important;
   --cb-bg: #eef0f6;
   --cb-card: #ffffff;
   --cb-tx: #1b1b2f;
@@ -1472,9 +1490,10 @@
 }
 
 .car-booking-page .cb-pt {
-  font-size: 20px;
-  font-weight: 800;
+  font-size: 21px;
+  font-weight: 700;
   text-align: center;
+  color: #000;
 }
 
 .car-booking-page .cb-ps {
@@ -1546,9 +1565,10 @@
 }
 
 .cb-paper--export .cb-pt {
-  font-size: 20px;
-  font-weight: 800;
+  font-size: 21px;
+  font-weight: 700;
   text-align: center;
+  color: #000;
 }
 
 .cb-paper--export .cb-ps {

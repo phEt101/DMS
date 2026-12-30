@@ -1,5 +1,6 @@
 import { Fragment, useMemo, useRef, useState } from 'react'
 import { useToast } from '../../../components/toast-provider'
+import ConfirmDialog from '../../../components/confirm-dialog'
 import { numberText, shortDate } from '../constants'
 import {
   buildReportModel,
@@ -86,7 +87,6 @@ function HrSigCell({ row }: { row: FlatRow }) {
             alt={`ลายเซ็น ${row.hrName}`}
           />
           <span className="cb-sig-name">{row.hrName}</span>
-          <br />
           <small className="cb-sig-date">อนุมัติ {shortDate(row.hrDate)}</small>
         </div>
       ) : (
@@ -131,7 +131,7 @@ function ReturnFormTable({ rows, page }: { rows: FlatRow[]; page: number }) {
               <td>{shortDate(row.startDate)}</td>
               <td>{shortDate(row.endDate)}</td>
               <td className="l">
-                {row.projectName}
+                {row.projectName}{row.soNumber ? ` · ${row.soNumber}` : ''}
                 {row.multiCar ? <small className="cb-frm-note">โครงการนี้ใช้รถหลายคัน</small> : null}
               </td>
               <td className="l">{row.crew.join(', ')}</td>
@@ -182,7 +182,7 @@ function groupRows(rows: FlatRow[], view: ViewKey): GroupedEntry[] {
     for (const key of keys) {
       const entry = map.get(key) ?? {
         key,
-        title: view === 'p' ? row.projectName : key,
+        title: view === 'p' ? `${row.projectName}${row.soNumber ? ` · ${row.soNumber}` : ''}` : key,
         meta: view === 'p' ? `SO ${row.soNumber ?? '-'} · ${shortDate(row.startDate)} · ผู้รับผิดชอบ ${row.responsibleName}` : '',
         rows: [],
         n: 0,
@@ -325,6 +325,14 @@ export default function ReportView({
   const [view, setView] = useState<'f' | ViewKey>('f')
   const [page, setPage] = useState(0)
   const [busy, setBusy] = useState<string | null>(null)
+  const [confirmExport, setConfirmExport] = useState<'xlsx' | 'docx' | 'pdf' | 'print' | null>(null)
+
+  const EXPORT_LABELS: Record<string, string> = {
+    xlsx: 'Excel',
+    docx: 'Word',
+    pdf: 'PDF',
+    print: 'พิมพ์',
+  }
 
   const model = useMemo(
     () => buildReportModel(projects, { format, projectId, fromDate, toDate, vehiclePlate, crewUser }, companyName),
@@ -369,6 +377,16 @@ export default function ReportView({
     }
   }
 
+  const runConfirmedExport = () => {
+    const kind = confirmExport
+    setConfirmExport(null)
+    if (!kind) return
+    if (kind === 'xlsx') void runExport('xlsx', () => exportReportExcel(model), 'ส่งอก Excel แล้ว')
+    else if (kind === 'docx') void runExport('docx', () => exportReportDocx(model), 'ส่งอก Word แล้ว')
+    else if (kind === 'pdf') void runExport('pdf', () => exportReportPdf(paperRef.current), 'ส่งอก PDF แล้ว')
+    else void runExport('print', () => printReport(paperRef.current), 'ส่งไปพิมพ์แล้ว')
+  }
+
   return (
     <div>
       <div className="cb-fl">
@@ -409,10 +427,10 @@ export default function ReportView({
       </div>
 
       <div className="cb-xb">
-        <button type="button" className="cb-x1" disabled={Boolean(busy)} onClick={() => { void runExport('xlsx', () => exportReportExcel(model), 'ส่งอก Excel แล้ว') }}>ส่งอก Excel</button>
-        <button type="button" className="cb-x2" disabled={Boolean(busy)} onClick={() => { void runExport('docx', () => exportReportDocx(model), 'ส่งอก Word แล้ว') }}>ส่งอก Word</button>
-        <button type="button" className="cb-x3" disabled={Boolean(busy)} onClick={() => { void runExport('pdf', () => exportReportPdf(paperRef.current), 'ส่งอก PDF แล้ว') }}>ส่งอก PDF</button>
-        <button type="button" className="cb-x4" disabled={Boolean(busy)} onClick={() => { void runExport('print', () => printReport(paperRef.current), 'ส่งไปพิมพ์แล้ว') }}>พิมพ์</button>
+        <button type="button" className="cb-x1" disabled={Boolean(busy)} onClick={() => setConfirmExport('xlsx')}>ส่งอก Excel</button>
+        <button type="button" className="cb-x2" disabled={Boolean(busy)} onClick={() => setConfirmExport('docx')}>ส่งอก Word</button>
+        <button type="button" className="cb-x3" disabled={Boolean(busy)} onClick={() => setConfirmExport('pdf')}>ส่งอก PDF</button>
+        <button type="button" className="cb-x4" disabled={Boolean(busy)} onClick={() => setConfirmExport('print')}>พิมพ์</button>
       </div>
 
       <div className="cb-paper" ref={paperRef}>
@@ -498,6 +516,18 @@ export default function ReportView({
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={confirmExport !== null}
+        title={`ยืนยัน${confirmExport === 'print' ? 'การพิมพ์' : 'ส่งออก'}${confirmExport ? ` ${EXPORT_LABELS[confirmExport]}` : ''}`}
+        description={confirmExport === 'print'
+          ? 'ระบบจะเปิดหน้าต่างพิมพ์สำหรับรายงานสรุปการใช้รถ ต้องการดำเนินการต่อหรือไม่?'
+          : `ระบบจะส่งออกรายงานสรุปการใช้รถเป็นไฟล์ ${confirmExport ? EXPORT_LABELS[confirmExport] : ''} ต้องการดำเนินการต่อหรือไม่?`}
+        confirmLabel="ยืนยัน"
+        cancelLabel="ยกเลิก"
+        onOpenChange={(open) => { if (!open) setConfirmExport(null) }}
+        onConfirm={runConfirmedExport}
+      />
     </div>
   )
 }
