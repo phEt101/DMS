@@ -12,8 +12,8 @@ export function login(credentials: LoginCredentials): Promise<LoginResponse> {
   }) as Promise<LoginResponse>;
 }
 
-export function getCurrentUser(): Promise<CurrentUserResponse> {
-  return request("/auth/me") as Promise<CurrentUserResponse>;
+export function getCurrentUser(signal?: AbortSignal): Promise<CurrentUserResponse> {
+  return request("/auth/me", { signal }) as Promise<CurrentUserResponse>;
 }
 
 export function logout(): Promise<null> {

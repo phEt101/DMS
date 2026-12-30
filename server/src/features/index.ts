@@ -29,6 +29,7 @@ import { asyncHandler } from "../middleware/errors.js";
 import { requireAuth } from "./auth/middleware/require-auth.middleware.js";
 import { emailApprovalRouter } from './email/routes/email-approval.routes.js'
 import { notificationRealtimeRouter } from "./realtime/notification.routes.js";
+import { lineRouter } from './line/routes/line.routes.js'
 
 export const apiRouter = Router();
 apiRouter.use("/health", healthRouter);
@@ -49,6 +50,9 @@ apiRouter.get("/branding/:file", (req, res) => {
 apiRouter.use("/auth", authRouter);
 // One-time email approvals use bearer tokens in POST bodies and do not require a DMS session.
 apiRouter.use('/email-approval', emailApprovalRouter)
+// LINE webhook is public to LINE, but every request is authenticated by its
+// X-Line-Signature header inside the route. It must stay before requireAuth.
+apiRouter.use('/line', lineRouter)
 
 apiRouter.use(asyncHandler(requireAuth));
 apiRouter.use("/realtime", notificationRealtimeRouter);

@@ -1,11 +1,15 @@
+import { createServer } from 'node:http'
 import { app } from './app.js'
 import { db } from './config/database.js'
 import { env } from './config/env.js'
 import { startMedicalCertificateRetentionJob, stopMedicalCertificateRetentionJob } from './features/employee requests/services/medical-certificate-retention.service.js'
 import { closeAllNotificationStreams } from './features/realtime/notification-events.js'
 
-const server = app.listen(env.port, env.host, () => {
+const server = createServer(app)
+
+server.listen(env.port, env.host, () => {
   console.log(`Boswell DMS API listening at http://${env.host}:${env.port}`)
+  console.log('WebSocket endpoint available at /boswell-ws')
   startMedicalCertificateRetentionJob()
 })
 
