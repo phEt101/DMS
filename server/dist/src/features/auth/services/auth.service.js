@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import * as authRepository from "../repositories/auth.repository.js";
 import { resolveCompanyContext } from "./company-context.service.js";
+import { env } from "../../../config/env.js";
 export const SESSION_COOKIE_NAME = "dms_session";
 const SESSION_DURATION_MS = 8 * 60 * 60 * 1000;
 export const BCRYPT_ROUNDS = 12;
@@ -21,6 +22,46 @@ export function hashSessionToken(token) {
 }
 export function createSessionExpiry() {
     return new Date(Date.now() + SESSION_DURATION_MS);
+}
+function buildAuthenticatedUser(user, context) {
+    return {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        avatarUrl: avatarUrlOf(user.avatarPath),
+        ...context,
+    };
+}
+export async function createLineSession(input) {
+    const user = await authRepository.findUserById(input.userId);
+    if (!user || !user.passwordHash || !user.isActive || !user.roleIsActive) {
+        throw new AuthenticationError();
+    }
+    const token = generateSessionToken();
+    const tokenHash = hashSessionToken(token);
+    const expiresAt = new Date(Date.now() + Math.max(1, env.line.sessionTtlMinutes) * 60 * 1000);
+    const sessionId = await authRepository.createSession({
+        userId: user.id,
+        expectedPasswordHash: user.passwordHash,
+        tokenHash,
+        expiresAt,
+        ipAddress: input.ipAddress ?? null,
+        userAgent: input.userAgent ?? null,
+    });
+    if (sessionId === null)
+        throw new AuthenticationError();
+    await authRepository.revokeOtherSessions(user.id, sessionId);
+    const context = await resolveCompanyContext({
+        userId: Number(user.id),
+        legacyCompanyId: Number(user.companyId),
+        legacyCompanyName: user.companyName,
+        legacyCompanyLogoUrl: user.companyLogoUrl,
+        legacyDepartmentId: user.departmentId === null ? null : Number(user.departmentId),
+        legacyDepartmentName: user.departmentName,
+        legacyRoleId: Number(user.roleId),
+        legacyRoleName: user.roleName,
+    }, { requestedCompanyId: Number(user.companyId), strict: false });
+    return { token, expiresAt, user: buildAuthenticatedUser(user, context) };
 }
 export async function login(input) {
     const identifier = input.identifier.trim();

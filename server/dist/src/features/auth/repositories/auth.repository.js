@@ -264,6 +264,17 @@ export async function findUserByPhone(phoneDigits) {
         LIMIT 2`, phoneDigits);
     return rows.length === 1 ? rows[0] ?? null : null;
 }
+export async function findUserById(userId) {
+    const [rows] = await db.execute(`${LOGIN_USER_SELECT}
+        WHERE users.id = ?
+            AND users.deleted_at IS NULL
+            AND roles.deleted_at IS NULL
+            AND companies.is_active = 1
+            AND companies.deleted_at IS NULL
+            AND (users.department_id IS NULL OR departments.id IS NOT NULL)
+        LIMIT 1`, [userId]);
+    return rows[0] ?? null;
+}
 export async function createSession(input) {
     const { userId, expectedPasswordHash, tokenHash, expiresAt, ipAddress, userAgent } = input;
     const connection = await db.getConnection();

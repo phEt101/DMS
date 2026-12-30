@@ -26,6 +26,15 @@ export const env = {
         fromName: process.env.SMTP_FROM_NAME ?? 'Boswell DMS',
         fromEmail: process.env.SMTP_FROM_EMAIL ?? '',
     },
+    line: {
+        channelAccessToken: process.env.LINE_CHANNEL_ACCESS_TOKEN ?? '',
+        channelSecret: process.env.LINE_CHANNEL_SECRET ?? '',
+        webhookUrl: process.env.LINE_WEBHOOK_URL ?? '',
+        appUrl: process.env.LINE_APP_URL ?? '',
+        loginChannelId: process.env.LINE_LOGIN_CHANNEL_ID ?? '',
+        loginChannelSecret: process.env.LINE_LOGIN_CHANNEL_SECRET ?? '',
+        sessionTtlMinutes: integer(process.env.LINE_SESSION_TTL_MINUTES, 60),
+    },
     db: {
         host: process.env.DB_HOST ?? '127.0.0.1',
         port: integer(process.env.DB_PORT, 3306),
