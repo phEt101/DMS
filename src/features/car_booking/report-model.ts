@@ -15,12 +15,15 @@ export type ReportFilters = {
   projectId: number | null
   fromDate: string
   toDate: string
+  vehiclePlate?: string
+  crewUser?: string
 }
 
 export type ReportSummary = { n: number; km: number; fl: number; u: number; k2: number }
 
 export type ReportTripRow = {
   seq: number
+  ref: string
   project: CarBookingProject
   pv: CarBookingProjectVehicle
   crewNames: string
@@ -68,7 +71,7 @@ export function formatLabelOf(format: ReportFormat): string {
 
 export function projectLabel(project: CarBookingProject, format: ReportFormat): string {
   const base = format === 'p'
-    ? project.name
+    ? `${project.name}${project.soNumber ? ` · ${project.soNumber}` : ''}`
     : format === 's'
       ? (project.soNumber || 'ไม่มี SO')
       : `${project.name}${project.soNumber ? ` · ${project.soNumber}` : ''}`
@@ -110,7 +113,7 @@ export function buildReportModel(
   filters: ReportFilters,
   companyName: string,
 ): ReportModel {
-  const { format, projectId, fromDate, toDate } = filters
+  const { format, projectId, fromDate, toDate, vehiclePlate, crewUser } = filters
   const groups: ReportGroup[] = []
   let seq = 0
 
@@ -131,6 +134,7 @@ export function buildReportModel(
       ]
       return {
         seq,
+        ref: `T${String(project.id).padStart(2, '0')}-${pv.id}`,
         project,
         pv,
         crewNames: pv.crew.map((member) => member.name).join(', '),
@@ -157,7 +161,17 @@ export function buildReportModel(
     })
   }
 
-  const allRows = groups.flatMap((group) => group.rows)
+  // ตัวกรองระดับรายการ (ทะเบียนรถ / ผู้ใช้รถ) ทำหลังจากรวมกลุ่มแล้ว เพื่อให้เหมือนโปรโตไทป์
+  const filteredGroups = groups
+    .map((group) => {
+      const rows = group.rows.filter((row) =>
+        (!vehiclePlate || row.pv.licensePlate === vehiclePlate)
+        && (!crewUser || row.pv.crew.some((member) => member.name === crewUser)))
+      return { ...group, rows, summary: summarize(rows) }
+    })
+    .filter((group) => group.rows.length)
+
+  const allRows = filteredGroups.flatMap((group) => group.rows)
   const totals = summarize(allRows)
   const rt = totals.km ? totals.fl / totals.km : 0
   const abnormalCount = allRows.filter((row) => row.abnormal).length
@@ -175,13 +189,17 @@ export function buildReportModel(
   }))
 
   const selectedProject = projectId === null ? null : projects.find((project) => project.id === projectId) ?? null
-  const filterLabel = selectedProject ? projectLabel(selectedProject, format) : 'ทุกโครงการ'
+  const filterLabel = [
+    selectedProject ? projectLabel(selectedProject, format) : 'ทุกโครงการ',
+    vehiclePlate ? `ทะเบียน ${vehiclePlate}` : '',
+    crewUser ? `ผู้ใช้รถ ${crewUser}` : '',
+  ].filter(Boolean).join(' · ')
   const dateRangeLabel = fromDate || toDate
     ? `${fromDate ? shortDate(fromDate) : 'เริ่มต้น'} – ${toDate ? shortDate(toDate) : 'ปัจจุบัน'}`
     : 'ทั้งหมด'
 
   return {
-    groups,
+    groups: filteredGroups,
     totals,
     rt,
     abnormalCount,

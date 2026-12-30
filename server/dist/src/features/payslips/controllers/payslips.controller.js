@@ -3,6 +3,7 @@ import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { db } from '../../../config/database.js';
 import { httpError } from '../../../middleware/errors.js';
+import { emitNotificationChanged } from '../../realtime/notification-events.js';
 import { logActivity } from '../../settings/activity/repositories/activity.repository.js';
 import { avatarUrlOf } from '../../settings/users/middleware/avatar-upload.middleware.js';
 import { payslipDirectory } from '../middleware/payslip-upload.middleware.js';
@@ -161,6 +162,8 @@ export const requestTaxCertificate = async (req, res) => {
             await connection.query('INSERT IGNORE INTO tax_certificate_notifications (recipient_user_id, tax_certificate_id) VALUES ?', [recipientIds.map((recipientId) => [recipientId, certificateId])]);
         }
         await connection.commit();
+        void publishTaxCertificateNotificationChanges(certificateId, companyId)
+            .catch((error) => console.error('Unable to publish tax certificate notification event', error));
     }
     catch (error) {
         await connection.rollback();
@@ -171,6 +174,13 @@ export const requestTaxCertificate = async (req, res) => {
     }
     res.status(202).json({ data: { year: taxYear, requested: true } });
 };
+async function publishTaxCertificateNotificationChanges(certificateId, companyId) {
+    const [rows] = await db.execute(`SELECT DISTINCT n.recipient_user_id AS recipientUserId
+       FROM tax_certificate_notifications n
+       JOIN tax_certificates t ON t.id = n.tax_certificate_id
+      WHERE n.tax_certificate_id = ? AND t.company_id = ?`, [certificateId, companyId]);
+    emitNotificationChanged(rows.map((row) => Number(row.recipientUserId)));
+}
 export const manageTaxCertificates = async (req, res) => {
     needManager(req);
     const taxYear = parseTaxYear(req.query.year);
@@ -207,6 +217,7 @@ export const readTaxCertificateNotifications = async (req, res) => {
        JOIN tax_certificates t ON t.id = n.tax_certificate_id
         SET n.is_read = 1, n.read_at = CURRENT_TIMESTAMP
       WHERE n.recipient_user_id = ? AND t.company_id = ? AND n.is_read = 0 ${id === null ? '' : 'AND n.id = ?'}`, id === null ? [req.user.id, companyIdOf(req)] : [req.user.id, companyIdOf(req), id]);
+    emitNotificationChanged([req.user.id]);
     res.status(204).end();
 };
 export const uploadTaxCertificate = async (req, res) => {

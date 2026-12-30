@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { db } from '../../config/database.js';
 import { asyncHandler, httpError } from '../../middleware/errors.js';
-import { checkSignature, decideLinkedEmployeeRequest, rememberUserSignature, resolveEmployeeRequestFlow, storeSignatureImage, } from '../employee requests/controllers/employee-requests.controller.js';
+import { checkSignature, decideLinkedEmployeeRequest, publishEmployeeRequestRecipientChanges, rememberUserSignature, resolveEmployeeRequestFlow, storeSignatureImage, } from '../employee requests/controllers/employee-requests.controller.js';
 export const saleActivityRouter = Router();
 const dateValid = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
 const bangkokToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
@@ -31,6 +31,7 @@ async function assertActivityDateWithinPolicy(companyId, activityDate) {
  * ฟังก์ชันนี้ต้องถูกเรียกภายใน transaction เดียวกับการสร้าง sale_activity
  */
 async function createOutsideEmployeeRequest(conn, user, values, signature, rememberSignature) {
+    const notificationRecipients = new Set();
     const [date = '', start = '', end = '', customerCompany = '', address = '', project = '', customerName = '', position = '', phone = '', details = '', notes = ''] = values;
     const [userRows] = await conn.query(`SELECT u.id, u.name, u.department_id, u.role_id, r.name AS role_name,
             dep.name AS department_name, dep.name = 'HR Div.' AS isHrDept
@@ -102,6 +103,7 @@ async function createOutsideEmployeeRequest(conn, user, values, signature, remem
         const managerIds = new Set(managerRows.map((row) => Number(row.id)).filter((id) => Number.isSafeInteger(id) && id > 0));
         if (managerUserId !== null && Number.isSafeInteger(managerUserId) && managerUserId > 0)
             managerIds.add(managerUserId);
+        managerIds.forEach((id) => notificationRecipients.add(id));
         if (managerIds.size)
             await conn.query(`INSERT INTO employee_request_notifications (recipient_user_id, request_id, event) VALUES ?`, [[...managerIds].map((recipientId) => [recipientId, requestId, 'submitted'])]);
     }
@@ -113,6 +115,7 @@ async function createOutsideEmployeeRequest(conn, user, values, signature, remem
         const execIds = Number.isSafeInteger(configuredExecutiveId) && configuredExecutiveId > 0
             ? [configuredExecutiveId]
             : execRows.map((row) => Number(row.id)).filter((id) => Number.isSafeInteger(id) && id > 0);
+        execIds.forEach((id) => notificationRecipients.add(id));
         if (execIds.length)
             await conn.query(`INSERT INTO employee_request_notifications (recipient_user_id, request_id, event) VALUES ?`, [execIds.map((recipientId) => [recipientId, requestId, 'submitted'])]);
     }
@@ -122,6 +125,7 @@ async function createOutsideEmployeeRequest(conn, user, values, signature, remem
          JOIN departments d ON d.id = u.department_id AND d.name = 'HR Div.'
         WHERE u.company_id = ? AND u.is_active = 1 AND u.deleted_at IS NULL`, [user.company.id]);
         const hrIds = hrRows.map((row) => Number(row.id)).filter((id) => Number.isSafeInteger(id) && id > 0);
+        hrIds.forEach((id) => notificationRecipients.add(id));
         if (hrIds.length)
             await conn.query(`INSERT INTO employee_request_notifications (recipient_user_id, request_id, event) VALUES ?`, [hrIds.map((recipientId) => [recipientId, requestId, 'submitted'])]);
     }
@@ -131,6 +135,7 @@ async function createOutsideEmployeeRequest(conn, user, values, signature, remem
         managerUserId,
         executiveUserId: flow.executiveUserId,
         firstStage: flow.firstStage,
+        notificationRecipients: [...notificationRecipients],
     };
 }
 /**
@@ -140,6 +145,7 @@ async function createOutsideEmployeeRequest(conn, user, values, signature, remem
  * เพียงบันทึกรอบเก่าเป็นประวัติ แล้วล้างผลพิจารณาเพื่อเริ่มรอบใหม่
  */
 async function resubmitOutsideEmployeeRequest(conn, user, requestId, expectedRequestVersion, values, signature, rememberSignature) {
+    const notificationRecipients = new Set();
     const [date = '', start = '', end = '', customerCompany = '', address = '', project = '', customerName = '', position = '', phone = '', details = '', notes = ''] = values;
     const [requestRows] = await conn.query(`SELECT r.id, r.request_no, r.kind, r.employee_user_id, r.department_id,
             r.manager_user_id, r.executive_user_id, r.policy_id, r.status,
@@ -250,6 +256,7 @@ async function resubmitOutsideEmployeeRequest(conn, user, requestId, expectedReq
         const managerIds = new Set(managerRows.map((row) => Number(row.id)).filter((id) => Number.isSafeInteger(id) && id > 0));
         if (flow.managerUserId !== null && Number.isSafeInteger(flow.managerUserId) && flow.managerUserId > 0)
             managerIds.add(flow.managerUserId);
+        managerIds.forEach((id) => notificationRecipients.add(id));
         if (managerIds.size)
             await conn.query(`INSERT INTO employee_request_notifications (recipient_user_id, request_id, event) VALUES ?`, [[...managerIds].map((recipientId) => [recipientId, requestId, 'submitted'])]);
     }
@@ -261,6 +268,7 @@ async function resubmitOutsideEmployeeRequest(conn, user, requestId, expectedReq
         const execIds = Number.isSafeInteger(configuredExecutiveId) && configuredExecutiveId > 0
             ? [configuredExecutiveId]
             : execRows.map((row) => Number(row.id)).filter((id) => Number.isSafeInteger(id) && id > 0);
+        execIds.forEach((id) => notificationRecipients.add(id));
         if (execIds.length)
             await conn.query(`INSERT INTO employee_request_notifications (recipient_user_id, request_id, event) VALUES ?`, [execIds.map((recipientId) => [recipientId, requestId, 'submitted'])]);
     }
@@ -270,10 +278,19 @@ async function resubmitOutsideEmployeeRequest(conn, user, requestId, expectedReq
          JOIN departments d ON d.id = u.department_id AND d.name = 'HR Div.'
         WHERE u.company_id = ? AND u.is_active = 1 AND u.deleted_at IS NULL`, [user.company.id]);
         const hrIds = hrRows.map((row) => Number(row.id)).filter((id) => Number.isSafeInteger(id) && id > 0);
+        hrIds.forEach((id) => notificationRecipients.add(id));
         if (hrIds.length)
             await conn.query(`INSERT INTO employee_request_notifications (recipient_user_id, request_id, event) VALUES ?`, [hrIds.map((recipientId) => [recipientId, requestId, 'submitted'])]);
     }
-    return { requestId, requestNo: request.request_no, saleStatus, currentApproverId, firstStage: requestStatus, recordVersion: expectedRequestVersion + 1 };
+    return {
+        requestId,
+        requestNo: request.request_no,
+        saleStatus,
+        currentApproverId,
+        firstStage: requestStatus,
+        recordVersion: expectedRequestVersion + 1,
+        notificationRecipients: [...notificationRecipients],
+    };
 }
 saleActivityRouter.use((req, _res, next) => {
     const user = req.user;
@@ -538,6 +555,7 @@ saleActivityRouter.post('/', asyncHandler(async (req, res) => {
     }
     const conn = await db.getConnection();
     let batchId = null;
+    const notificationChanges = [];
     try {
         await conn.beginTransaction();
         for (let index = 0; index < normalizedItems.length; index += 1) {
@@ -559,6 +577,7 @@ saleActivityRouter.post('/', asyncHandler(async (req, res) => {
                 const linked = await createOutsideEmployeeRequest(conn, user, values, submitterSignature, rememberSignature);
                 sourceType = 'document';
                 sourceId = linked.requestId;
+                notificationChanges.push({ requestId: linked.requestId, recipientIds: linked.notificationRecipients });
                 status = linked.saleStatus;
                 currentApproverId = linked.firstStage === 'pending_mgr'
                     ? linked.managerUserId
@@ -588,6 +607,10 @@ saleActivityRouter.post('/', asyncHandler(async (req, res) => {
     }
     finally {
         conn.release();
+    }
+    for (const change of notificationChanges) {
+        void publishEmployeeRequestRecipientChanges(change.requestId, user.company.id, change.recipientIds)
+            .catch((error) => console.error('Unable to publish SALE employee request notification event', error));
     }
     res.status(201).json({ message: 'บันทึกเรียบร้อยแล้ว' });
 }));
@@ -882,6 +905,8 @@ saleActivityRouter.post('/:id/resubmit', asyncHandler(async (req, res) => {
         await conn.execute(`INSERT INTO sale_activity_approval_logs (activity_id, approver_id, stage, action)
        VALUES (?, ?, ?, 'resubmitted')`, [id, user.id, linked.firstStage === 'pending_exec' ? 'executive' : 'manager']);
         await conn.commit();
+        void publishEmployeeRequestRecipientChanges(linked.requestId, user.company.id, linked.notificationRecipients)
+            .catch((error) => console.error('Unable to publish SALE employee request notification event', error));
         res.json({
             id,
             requestId: linked.requestId,

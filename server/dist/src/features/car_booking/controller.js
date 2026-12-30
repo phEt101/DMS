@@ -122,7 +122,7 @@ async function findOverlap(conn, companyId, vehicleIds, startDate, endDate, excl
         AND pv.vehicle_id IN (${vehicleIds.map(() => '?').join(',')})
         AND p.start_date <= ?
         AND (CASE WHEN pv.status = 'done' AND pv.return_checked_at IS NOT NULL
-                  THEN pv.return_checked_at ELSE p.end_date END) >= ?
+                  THEN DATE_SUB(DATE(pv.return_checked_at), INTERVAL 1 DAY) ELSE p.end_date END) >= ?
         ${exclude}
       LIMIT 1`, params);
     return rows[0] ?? null;

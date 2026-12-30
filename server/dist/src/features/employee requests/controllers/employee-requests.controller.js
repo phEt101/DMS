@@ -10,6 +10,7 @@ import { logActivity } from '../../settings/activity/repositories/activity.repos
 import { avatarUrlOf } from '../../settings/users/middleware/avatar-upload.middleware.js';
 import { deliverEmployeeRequestEmail } from '../../email/email.service.js';
 import { inspectEmailApprovalToken, lockAndConsumeEmailApprovalToken, } from '../../email/email-approval.service.js';
+import { emitNotificationChanged } from '../../realtime/notification-events.js';
 import { medicalCertificateDirectory, supportingDocumentsDirectory, MEDICAL_CERTIFICATE_RETENTION_DAYS, moveMedicalCertificateToDisposal, moveSupportingDocumentToDisposal, } from '../middleware/medical-certificate-upload.middleware.js';
 // โฟลเดอร์เก็บสำเนาไฟล์ลายเซ็น (บันทึกไว้ข้างนอกข้างเดียวกับใบรับรองแพทย์)
 // เก็บแบบ "1 ไฟล์ต่อผู้ใช้" เหมือน avatars — เซ็นใหม่/เปลี่ยนลายเซ็น = เขียนทับไฟล์เดิม ไม่เก็บไฟล์ซ้ำ/ประวัติ
@@ -762,8 +763,10 @@ export async function updateRequestDates(req, res) {
           WHERE source_type = 'document' AND source_id = ? AND company_id = ?`, [from, id, companyId]);
         }
         // แจ้งเตือนพนักงานเจ้าของใบว่า HR แก้ไขวันลาแล้ว
-        await notify(conn, [Number(row.employee_user_id)], id, row.kind === 'outing' ? 'outing_dates_edited' : 'leave_dates_edited');
+        const notificationIds = await notify(conn, [Number(row.employee_user_id)], id, row.kind === 'outing' ? 'outing_dates_edited' : 'leave_dates_edited');
         await conn.commit();
+        void publishEmployeeRequestNotificationChanges(notificationIds, companyId)
+            .catch((error) => console.error('Unable to publish employee request notification event', error));
         await logActivity({
             userId: me, module: 'documents', action: row.kind === 'outing' ? 'outing_dates_edited' : 'leave_dates_edited', entityType: 'employee_request', entityId: id,
             details: { requestNo: row.request_no, kind: row.kind, from: row.start_date, to: row.end_date, days: row.days, newFrom: from, newTo: to, newDays },
@@ -793,6 +796,27 @@ const notify = async (conn, userIds, requestId, event, approvalStage = null) => 
     }
     return notificationIds;
 };
+export async function publishEmployeeRequestNotificationChanges(notificationIds, companyId) {
+    const ids = [...new Set(notificationIds)].filter((id) => Number.isSafeInteger(id) && id > 0);
+    if (!ids.length)
+        return;
+    const [rows] = await db.query(`SELECT DISTINCT n.recipient_user_id AS recipientUserId
+       FROM employee_request_notifications n
+       JOIN employee_requests r ON r.id = n.request_id
+      WHERE r.company_id = ? AND n.id IN (${ids.map(() => '?').join(',')})`, [companyId, ...ids]);
+    emitNotificationChanged(rows.map((row) => Number(row.recipientUserId)));
+}
+export async function publishEmployeeRequestRecipientChanges(requestId, companyId, recipientIds) {
+    const ids = [...new Set(recipientIds)].filter((id) => Number.isSafeInteger(id) && id > 0);
+    if (!ids.length)
+        return;
+    const [rows] = await db.query(`SELECT DISTINCT n.recipient_user_id AS recipientUserId
+       FROM employee_request_notifications n
+       JOIN employee_requests r ON r.id = n.request_id
+      WHERE r.id = ? AND r.company_id = ?
+        AND n.recipient_user_id IN (${ids.map(() => '?').join(',')})`, [requestId, companyId, ...ids]);
+    emitNotificationChanged(rows.map((row) => Number(row.recipientUserId)));
+}
 const deliverNotificationsSafely = async (notificationIds) => {
     await Promise.all(notificationIds.map(async (notificationId) => {
         try {
@@ -1445,6 +1469,8 @@ export async function store(req, res) {
                     : await findHrUserIds(conn, companyId, me);
             const emailNotificationIds = await notify(conn, recipients, id, 'submitted', approvalStageForStatus(status));
             await conn.commit();
+            void publishEmployeeRequestNotificationChanges(emailNotificationIds, companyId)
+                .catch((error) => console.error('Unable to publish employee request notification event', error));
             certificateCommitted = Boolean(uploadedCertificate);
             supportingDocumentsCommitted = uploadedSupportingDocuments.length > 0;
             await logActivity({
@@ -1682,6 +1708,8 @@ export async function resubmit(req, res) {
             await conn.execute(`UPDATE employee_request_email_approval_tokens SET revoked_at = CURRENT_TIMESTAMP
           WHERE request_id = ? AND revoked_at IS NULL`, [id]);
             await conn.commit();
+            void publishEmployeeRequestNotificationChanges(emailNotificationIds, companyId)
+                .catch((error) => console.error('Unable to publish employee request notification event', error));
             certificateCommitted = Boolean(uploadedCertificate);
             supportingDocumentsCommitted = uploadedSupportingDocuments.length > 0;
             await logActivity({
@@ -2055,6 +2083,8 @@ async function decide(req, res, action, emailContext, options = {}) {
         await conn.execute(`UPDATE employee_request_email_approval_tokens SET revoked_at = CURRENT_TIMESTAMP
         WHERE request_id = ? AND revoked_at IS NULL`, [id]);
         await conn.commit();
+        void publishEmployeeRequestNotificationChanges(emailNotificationIds, companyId)
+            .catch((error) => console.error('Unable to publish employee request notification event', error));
         await deliverNotificationsSafely(emailNotificationIds);
         // ย้ายไฟล์จริงไปโฟลเดอร์พักหลัง commit DB สำเร็จ (ถ้าย้ายไม่ได้ก็ไม่กระทบธุรกรรม)
         // เปลี่ยนชื่อไฟล์ + stored_name ใน DB ด้วย เพื่อไม่ให้ชน unique key กับไฟล์อัปโหลดใหม่ที่ใช้ชื่อเดิม
@@ -2204,7 +2234,9 @@ export async function cancel(req, res) {
         AND status IN ('draft', 'pending_manager', 'pending_hr', 'pending_executive')`, [id]);
     await db.execute(`UPDATE employee_request_email_approval_tokens SET revoked_at = CURRENT_TIMESTAMP
       WHERE request_id = ? AND revoked_at IS NULL`, [id]);
-    await notify(db, cancelRecipients.filter((userId) => userId !== me), id, 'cancelled');
+    const notificationIds = await notify(db, cancelRecipients.filter((userId) => userId !== me), id, 'cancelled');
+    void publishEmployeeRequestNotificationChanges(notificationIds, companyId)
+        .catch((error) => console.error('Unable to publish employee request notification event', error));
     // ยกเลิกแล้ว → ย้ายไฟล์ใบรับรองแพทย์ไปโฟลเดอร์พัก เก็บไว้อีก 30 วันก่อนลบจริง
     let disposalPaths = [];
     let movedStoredNames = [];
@@ -2303,8 +2335,11 @@ export async function readNotifications(req, res) {
     const id = req.body?.id === undefined ? null : Number(req.body.id);
     if (id !== null && (!Number.isSafeInteger(id) || id < 1))
         throw httpError(400, 'Invalid notification id');
-    await db.execute(`UPDATE employee_request_notifications SET is_read = 1, read_at = CURRENT_TIMESTAMP
-      WHERE recipient_user_id = ? AND is_read = 0 ${id === null ? '' : 'AND id = ?'}`, id === null ? [req.user.id] : [req.user.id, id]);
+    await db.execute(`UPDATE employee_request_notifications n
+       JOIN employee_requests r ON r.id = n.request_id
+        SET n.is_read = 1, n.read_at = CURRENT_TIMESTAMP
+      WHERE n.recipient_user_id = ? AND r.company_id = ? AND n.is_read = 0 ${id === null ? '' : 'AND n.id = ?'}`, id === null ? [req.user.id, companyIdOf(req)] : [req.user.id, companyIdOf(req), id]);
+    emitNotificationChanged([req.user.id]);
     res.status(204).end();
 }
 // ---------- badge (sidebar): เอกสารรอตนเซ็น + แจ้งเตือนยังไม่อ่าน ----------

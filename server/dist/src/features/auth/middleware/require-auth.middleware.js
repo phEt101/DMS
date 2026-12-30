@@ -58,6 +58,7 @@ export const requireAuth = async (req, _res, next) => {
         ...context,
     };
     req.sessionId = session.sessionId;
+    req.sessionExpiresAt = session.expiresAt;
     const shouldUpdateLastUsed = session.lastUsedAt === null ||
         Date.now() - session.lastUsedAt.getTime() >=
             LAST_USED_UPDATE_INTERVAL_MS;

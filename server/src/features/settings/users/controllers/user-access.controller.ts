@@ -5,6 +5,7 @@ import * as modulesRepository from "../../access/modules/repositories/modules.re
 import { db } from "../../../../config/database.js";
 import type { RowDataPacket } from "mysql2/promise";
 import { logActivity } from "../../activity/repositories/activity.repository.js";
+import { emitNotificationChanged } from "../../../realtime/notification-events.js";
 
 // สิทธิ์รายบุคคล (User Access) — ดู/ตั้งค่า หน้าจอ + สิทธิ์ที่เพิ่ม/ถอดเฉพาะคนนั้น
 // จัดการได้เฉพาะ role admin เท่านั้น
@@ -156,6 +157,9 @@ export const updateAccess: RequestHandler = async (req, res) => {
     },
     ipAddress: req.ip,
   });
+
+  // ส่ง SSE event เพื่อให้ user รีโหลด permissions ทันที
+  emitNotificationChanged([Number(userId)]);
 
   res.json({ data: { saved: true } });
 };

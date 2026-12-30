@@ -113,8 +113,10 @@ async function findMembershipRolePermissions(companyUserId: number): Promise<Aut
        JOIN company_role_permissions crp ON crp.company_role_id = cr.id AND crp.company_id = cr.company_id
        JOIN permissions p ON p.id = crp.permission_id
        JOIN permission_modules pm ON pm.id = p.module_id
+       LEFT JOIN company_modules cm ON cm.module_id = pm.id AND cm.company_id = cur.company_id
       WHERE cur.company_user_id = ? AND cr.is_active = 1 AND cr.deleted_at IS NULL
-        AND p.is_active = 1 AND p.deleted_at IS NULL AND pm.is_active = 1 AND pm.deleted_at IS NULL`, [companyUserId]);
+        AND p.is_active = 1 AND p.deleted_at IS NULL AND pm.is_active = 1 AND pm.deleted_at IS NULL
+        AND (cm.company_id IS NULL OR cm.is_enabled = 1)`, [companyUserId]);
   const [hrRows] = await db.execute<AuthPermissionRow[]>(
     `SELECT DISTINCT p.id, p.name, pm.name AS module,
             pm.icon_name AS moduleIconName, pm.sort_order AS moduleSortOrder
@@ -124,10 +126,12 @@ async function findMembershipRolePermissions(companyUserId: number): Promise<Aut
          'พิจารณาเอกสาร', 'จัดการนโยบายการลา', 'ยกเลิกเอกสาร', 'ส่งออกสมุดบันทึกการลา',
          'ดูรายงานออกนอกสถานที่', 'เพิ่มข้อมูลพนักงาน', 'แก้ไขข้อมูลพนักงาน',
          'กำหนดขั้นตอนการยื่นเอกสาร', 'จัดการการแจ้งเตือน', 'จัดการสลิปเงินเดือน',
-         'สร้างผู้ใช้งาน', 'แก้ไขผู้ใช้งาน'
+         'สร้างผู้ใช้งาน', 'แก้ไขผู้ใช้งาน', 'จัดการประกาศ'
        ) AND p.is_active = 1 AND p.deleted_at IS NULL
        JOIN permission_modules pm ON pm.id = p.module_id AND pm.is_active = 1 AND pm.deleted_at IS NULL
-      WHERE cu.id = ? AND cu.membership_status = 'active' AND LOWER(TRIM(d.name)) = 'hr div.'`, [companyUserId]);
+       LEFT JOIN company_modules cm ON cm.module_id = pm.id AND cm.company_id = cu.company_id
+      WHERE cu.id = ? AND cu.membership_status = 'active' AND LOWER(TRIM(d.name)) = 'hr div.'
+        AND (cm.company_id IS NULL OR cm.is_enabled = 1)`, [companyUserId]);
   const [contextRows] = await db.execute<(RowDataPacket & { departmentName: string | null; roleNames: string | null; status: string })[]>(
     `SELECT d.name AS departmentName, GROUP_CONCAT(DISTINCT cr.name SEPARATOR ',') AS roleNames,
             cu.membership_status AS status
@@ -160,8 +164,10 @@ export async function findCompanyPermissions(companyUserId: number): Promise<Aut
        FROM company_user_permission_overrides o
        JOIN permissions p ON p.id = o.permission_id
        JOIN permission_modules pm ON pm.id = p.module_id
+       LEFT JOIN company_modules cm ON cm.module_id = pm.id AND cm.company_id = o.company_id
       WHERE o.company_user_id = ? AND p.is_active = 1 AND p.deleted_at IS NULL
-        AND pm.is_active = 1 AND pm.deleted_at IS NULL`, [companyUserId]);
+        AND pm.is_active = 1 AND pm.deleted_at IS NULL
+        AND (cm.company_id IS NULL OR cm.is_enabled = 1)`, [companyUserId]);
   const denied = new Set(overrides.filter((row) => row.effect === 'deny').map((row) => row.name));
   const granted = overrides.filter((row) => row.effect === 'grant' && !baseRows.some((item) => item.name === row.name));
   return [...baseRows.filter((row) => !denied.has(row.name)),
@@ -217,9 +223,11 @@ export async function findActiveCrossCompanyAccess(userId: number, companyId: nu
     `SELECT DISTINCT pm.name AS module FROM cross_company_assignments a
        JOIN permission_modules pm ON pm.id = a.module_id
        JOIN companies c ON c.id = a.target_company_id
+       LEFT JOIN company_modules cm ON cm.module_id = pm.id AND cm.company_id = a.target_company_id
       WHERE a.user_id = ? AND a.target_company_id = ? AND a.status = 'active'
         AND a.starts_at <= CURRENT_TIMESTAMP AND (a.ends_at IS NULL OR a.ends_at > CURRENT_TIMESTAMP)
-        AND pm.is_active = 1 AND pm.deleted_at IS NULL AND c.is_active = 1 AND c.deleted_at IS NULL`,
+        AND pm.is_active = 1 AND pm.deleted_at IS NULL AND c.is_active = 1 AND c.deleted_at IS NULL
+        AND (cm.company_id IS NULL OR cm.is_enabled = 1)`,
     [userId, companyId]);
   const [permissionRows] = await db.execute<AuthPermissionRow[]>(
     `SELECT DISTINCT p.id, p.name, pm.name AS module,
@@ -228,10 +236,12 @@ export async function findActiveCrossCompanyAccess(userId: number, companyId: nu
        JOIN permissions p ON p.id = a.permission_id
        JOIN permission_modules pm ON pm.id = a.module_id AND pm.id = p.module_id
        JOIN companies c ON c.id = a.target_company_id
+       LEFT JOIN company_modules cm ON cm.module_id = pm.id AND cm.company_id = a.target_company_id
       WHERE a.user_id = ? AND a.target_company_id = ? AND a.status = 'active'
         AND a.starts_at <= CURRENT_TIMESTAMP AND (a.ends_at IS NULL OR a.ends_at > CURRENT_TIMESTAMP)
         AND pm.is_active = 1 AND pm.deleted_at IS NULL
-        AND p.is_active = 1 AND p.deleted_at IS NULL AND c.is_active = 1 AND c.deleted_at IS NULL`,
+        AND p.is_active = 1 AND p.deleted_at IS NULL AND c.is_active = 1 AND c.deleted_at IS NULL
+        AND (cm.company_id IS NULL OR cm.is_enabled = 1)`,
     [userId, companyId]);
   return { modules: moduleRows.map((row) => row.module), permissions: permissionRows };
 }

@@ -5,6 +5,7 @@ declare global {
     interface Request {
       user?: AuthenticatedUser;
       sessionId?: number;
+      sessionExpiresAt?: Date;
     }
   }
 }

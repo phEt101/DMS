@@ -3,6 +3,7 @@ import { httpError } from "../../../middleware/errors.js";
 import { logActivity } from "../../settings/activity/repositories/activity.repository.js";
 import * as authService from "../services/auth.service.js";
 import * as passwordResetService from '../services/password-reset.service.js';
+import { closeNotificationStreamsForSession } from "../../realtime/notification-events.js";
 function validateLoginPayload(input) {
     if (!input || typeof input !== "object" || Array.isArray(input)) {
         throw httpError(400, "Invalid request payload");
@@ -83,6 +84,7 @@ export const logout = async (req, res) => {
         throw httpError(401, "Authentication required");
     }
     await authService.logout(req.sessionId);
+    closeNotificationStreamsForSession(req.sessionId);
     await logActivity({
         userId: req.user.id,
         module: "authentication",

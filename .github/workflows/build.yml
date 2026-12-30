@@ -106,3 +106,26 @@ jobs:
             git commit -m "build: update cPanel deployment from dev"
             git push origin deploy-cpanel
           fi
+      
+      - name: Deploy to cPanel via SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.CPANEL_HOST }}
+          username: ${{ secrets.CPANEL_USER }}
+          key: ${{ secrets.CPANEL_SSH_KEY }}
+          port: ${{ secrets.CPANEL_PORT }}
+          script: |
+            set -e
+
+            cd ~/dms-ap
+
+            source ~/nodevenv/dms-ap/server/22/bin/activate
+
+            git pull --ff-only origin deploy-cpanel
+
+            npm ci --ignore-scripts
+
+            npm --prefix server ci --omit=dev --ignore-scripts
+
+            touch tmp/restart.txt
+

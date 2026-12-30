@@ -28,6 +28,7 @@ import ReportView from './views/report-view'
 import VehiclesView from './views/vehicles-view'
 import '../doc/documents.css'
 import './style.css'
+import { getCompanyFullName } from '../company-name'
 
 export type CarBookingMode = 'projects' | 'calendar' | 'hr-check' | 'report' | 'vehicles'
 
@@ -137,7 +138,7 @@ export default function CarBookingPage({
   const reviewVehicle = modal?.type === 'review' ? findTripVehicle(modal.projectId, modal.projectVehicleId) : null
 
   const meta = PAGE_META[mode]
-  const companyName = user?.company?.name || 'บริษัท บอสเวลล์ คอนเนคชั่น กรุป จำกัด'
+  const companyName = getCompanyFullName(user?.company?.name, _language)
 
   return (
     <section className="feature-page feature-page--wide documents-page car-booking-page">

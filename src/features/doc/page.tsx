@@ -31,6 +31,7 @@ import {
 import DocLeaveDatesEditModal from './all-documents/components/doc-leave-dates-edit-modal'
 import DocRejectModal from './all-documents/components/doc-reject-modal'
 import DocCalendar from './calendar/doc-calendar'
+import { getCompanyFullName } from '../company-name'
 
 // true = ใช้ข้อมูลจริงจาก /api/employee-requests (all, pending, ส่งเอกสาร, เซ็น/ไม่อนุมัติ, ยกเลิก, นโยบาย)
 // false = กลับไปใช้ mock + localStorage เหมือนเดิม
@@ -796,14 +797,8 @@ export default function DocumentPage({ translations, view = 'all', language = 't
   const ledgerRows = documents.filter((doc) => doc.kind === 'leave' && doc.status !== 'rejected' && (!USE_DB || doc.employee === ledgerEmployee.name)
     && (!USE_DB || !selectedLedgerPolicy || Boolean(doc.from && doc.from >= selectedLedgerPolicy.yearStart && doc.from <= selectedLedgerPolicy.yearEnd)))
     .sort((left, right) => (left.from ?? '').localeCompare(right.from ?? ''))
-  // ชื่อบริษัทเต็มบนหัวกระดาษสมุดบันทึกการลา — อิงบริษัทของผู้ใช้ + ภาษาที่เลือก
-  const COMPANY_FULL_NAMES: Record<string, Record<'th' | 'en', string>> = {
-    boswell: { th: 'บริษัท บอสเวลล์ คอนเนคชั่น กรุ๊ป จำกัด', en: 'Boswell Connection Group Co., Ltd.' },
-    'big money': { th: 'บริษัท บิ๊ก มันนี่ พลัส จำกัด', en: 'Big Money Plus Co., Ltd' },
-    'boswell digital': { th: 'บริษัท บอสเวลล์ ดิจิทัล โฮลดิ้ง จำกัด', en: 'Boswell Digital Holding Co., Ltd' },
-  }
-  const companyKey = Object.keys(COMPANY_FULL_NAMES).find((key) => (user?.company?.name ?? '').trim().toLowerCase().includes(key))
-  const ledgerCompanyName = companyKey ? COMPANY_FULL_NAMES[companyKey][language] : user?.company?.name
+  // ชื่อบริษัทเต็มบนหัวกระดาษ — ใช้จากจุดเดียวกันกับทุกหน้า (src/features/company-name.ts)
+  const ledgerCompanyName = getCompanyFullName(user?.company?.name, language)
 
   useEffect(() => {
     if (view !== 'employees') return

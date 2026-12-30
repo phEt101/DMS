@@ -2,6 +2,7 @@ import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { db } from '../../../config/database.js';
 import { httpError } from '../../../middleware/errors.js';
+import { emitNotificationChanged } from '../../realtime/notification-events.js';
 import { announcementDirectory } from '../middleware/announcement-upload.middleware.js';
 const CATEGORIES = new Set(['general', 'policy', 'annual', 'monthly']);
 function companyIdOf(req) {
@@ -9,6 +10,29 @@ function companyIdOf(req) {
     if (!Number.isSafeInteger(id) || id < 1)
         throw httpError(403, 'ไม่พบบริษัทของผู้ใช้');
     return id;
+}
+async function publishAnnouncementChanges(companyId) {
+    const [rows] = await db.execute(`SELECT DISTINCT u.id AS userId
+       FROM users u
+       JOIN companies c ON c.id = ? AND c.is_active = 1 AND c.deleted_at IS NULL
+      WHERE u.is_active = 1 AND u.deleted_at IS NULL
+        AND (
+          EXISTS (SELECT 1 FROM company_users cu
+                   WHERE cu.user_id = u.id AND cu.company_id = c.id AND cu.membership_status = 'active')
+          OR EXISTS (SELECT 1 FROM cross_company_assignments a
+                      JOIN permission_modules pm ON pm.id = a.module_id
+                     WHERE a.user_id = u.id AND a.target_company_id = c.id AND a.status = 'active'
+                       AND a.starts_at <= CURRENT_TIMESTAMP
+                       AND (a.ends_at IS NULL OR a.ends_at > CURRENT_TIMESTAMP)
+                       AND pm.name = 'announcements' AND pm.is_active = 1 AND pm.deleted_at IS NULL)
+          OR EXISTS (SELECT 1 FROM system_user_roles sur
+                      WHERE sur.user_id = u.id AND sur.role_key = 'system_admin')
+        )`, [companyId]);
+    emitNotificationChanged(rows.map((row) => Number(row.userId)));
+}
+function publishAnnouncementChangesSafely(companyId) {
+    void publishAnnouncementChanges(companyId)
+        .catch((error) => console.error('Unable to publish announcement notification event', error));
 }
 function canManage(req) {
     return Boolean(req.user?.isSystemAdmin)
@@ -168,6 +192,7 @@ export const readAllNotifications = async (req, res) => {
      SELECT id, ? FROM announcements
       WHERE company_id = ? AND status = 'published'
         AND (expires_at IS NULL OR expires_at >= DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR))`, [req.user.id, companyIdOf(req)]);
+    emitNotificationChanged([req.user.id]);
     res.status(204).end();
 };
 export const store = async (req, res) => {
@@ -212,6 +237,8 @@ export const store = async (req, res) => {
             }
             await connection.commit();
             committed = true;
+            if (publishImmediately)
+                publishAnnouncementChangesSafely(companyIdOf(req));
             res.status(201).json({ data: { id: announcementId, status: publishImmediately ? 'published' : 'draft' } });
         }
         catch (error) {
@@ -236,6 +263,7 @@ export const publish = async (req, res) => {
       WHERE id = ? AND company_id = ? AND status = 'draft'`, [id, companyIdOf(req)]);
     if (result.affectedRows === 0)
         throw httpError(404, 'ไม่พบประกาศฉบับร่าง');
+    publishAnnouncementChangesSafely(companyIdOf(req));
     res.json({ data: { id, status: 'published' } });
 };
 export const republish = async (req, res) => {
@@ -319,6 +347,7 @@ export const republish = async (req, res) => {
         finally {
             connection.release();
         }
+        publishAnnouncementChangesSafely(companyIdOf(req));
         await Promise.all(removedStoredNames.map(async (storedName) => {
             try {
                 await rm(resolveStoredPath(storedName), { force: true });
@@ -343,6 +372,7 @@ export const archive = async (req, res) => {
       WHERE id = ? AND company_id = ? AND status <> 'archived'`, [id, companyIdOf(req)]);
     if (result.affectedRows === 0)
         throw httpError(404, 'ไม่พบประกาศ');
+    publishAnnouncementChangesSafely(companyIdOf(req));
     res.status(204).end();
 };
 export const permanentlyDelete = async (req, res) => {
@@ -350,6 +380,7 @@ export const permanentlyDelete = async (req, res) => {
         throw httpError(401, 'Authentication required');
     needManager(req);
     const id = parseId(req.params.id);
+    const companyId = companyIdOf(req);
     const connection = await db.getConnection();
     let storedNames = [];
     try {
@@ -360,14 +391,14 @@ export const permanentlyDelete = async (req, res) => {
         WHERE announcement.id = ? AND announcement.company_id = ?
           AND (announcement.status = 'archived' OR (announcement.status = 'published'
                AND announcement.expires_at < DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR)))
-        FOR UPDATE`, [id, companyIdOf(req)]);
+        FOR UPDATE`, [id, companyId]);
         if (rows.length === 0)
             throw httpError(404, 'ไม่พบประกาศในคลัง');
         storedNames = rows.flatMap((row) => row.storedName ? [String(row.storedName)] : []);
         await connection.execute(`DELETE FROM announcements
         WHERE id = ? AND company_id = ?
           AND (status = 'archived' OR (status = 'published'
-               AND expires_at < DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR)))`, [id, companyIdOf(req)]);
+               AND expires_at < DATE(UTC_TIMESTAMP() + INTERVAL 7 HOUR)))`, [id, companyId]);
         await connection.commit();
     }
     catch (error) {
@@ -377,6 +408,7 @@ export const permanentlyDelete = async (req, res) => {
     finally {
         connection.release();
     }
+    publishAnnouncementChangesSafely(companyId);
     let cleanupFailures = 0;
     for (const storedName of storedNames) {
         try {
@@ -399,6 +431,7 @@ export const markRead = async (req, res) => {
     if (!rows[0])
         throw httpError(404, 'ไม่พบประกาศ');
     await db.execute('INSERT IGNORE INTO announcement_reads (announcement_id, user_id) VALUES (?, ?)', [id, req.user.id]);
+    emitNotificationChanged([req.user.id]);
     res.status(204).end();
 };
 export const file = async (req, res) => {

@@ -5,6 +5,7 @@ import type { Request, RequestHandler } from 'express'
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
 import { db } from '../../../config/database.js'
 import { httpError } from '../../../middleware/errors.js'
+import { emitNotificationChanged } from '../../realtime/notification-events.js'
 import { logActivity } from '../../settings/activity/repositories/activity.repository.js'
 import { avatarUrlOf } from '../../settings/users/middleware/avatar-upload.middleware.js'
 import { payslipDirectory } from '../middleware/payslip-upload.middleware.js'
@@ -201,6 +202,8 @@ export const requestTaxCertificate: RequestHandler = async (req, res) => {
       )
     }
     await connection.commit()
+    void publishTaxCertificateNotificationChanges(certificateId, companyId)
+      .catch((error) => console.error('Unable to publish tax certificate notification event', error))
   } catch (error) {
     await connection.rollback()
     throw error
@@ -208,6 +211,17 @@ export const requestTaxCertificate: RequestHandler = async (req, res) => {
     connection.release()
   }
   res.status(202).json({ data: { year: taxYear, requested: true } })
+}
+
+async function publishTaxCertificateNotificationChanges(certificateId: number, companyId: number): Promise<void> {
+  const [rows] = await db.execute<(RowDataPacket & { recipientUserId: number })[]>(
+    `SELECT DISTINCT n.recipient_user_id AS recipientUserId
+       FROM tax_certificate_notifications n
+       JOIN tax_certificates t ON t.id = n.tax_certificate_id
+      WHERE n.tax_certificate_id = ? AND t.company_id = ?`,
+    [certificateId, companyId],
+  )
+  emitNotificationChanged(rows.map((row) => Number(row.recipientUserId)))
 }
 
 export const manageTaxCertificates: RequestHandler = async (req, res) => {
@@ -254,6 +268,7 @@ export const readTaxCertificateNotifications: RequestHandler = async (req, res) 
       WHERE n.recipient_user_id = ? AND t.company_id = ? AND n.is_read = 0 ${id === null ? '' : 'AND n.id = ?'}`,
     id === null ? [req.user.id, companyIdOf(req)] : [req.user.id, companyIdOf(req), id],
   )
+  emitNotificationChanged([req.user.id])
   res.status(204).end()
 }
 

@@ -28,6 +28,7 @@ import { announcementsRouter } from "./announcements/routes/announcements.routes
 import { asyncHandler } from "../middleware/errors.js";
 import { requireAuth } from "./auth/middleware/require-auth.middleware.js";
 import { emailApprovalRouter } from './email/routes/email-approval.routes.js'
+import { notificationRealtimeRouter } from "./realtime/notification.routes.js";
 
 export const apiRouter = Router();
 apiRouter.use("/health", healthRouter);
@@ -50,6 +51,7 @@ apiRouter.use("/auth", authRouter);
 apiRouter.use('/email-approval', emailApprovalRouter)
 
 apiRouter.use(asyncHandler(requireAuth));
+apiRouter.use("/realtime", notificationRealtimeRouter);
 // Keep the legacy endpoint as an alias so existing clients continue to work.
 apiRouter.use('/sale-activity', saleActivityRouter);
 apiRouter.use('/sele-activity', saleActivityRouter);

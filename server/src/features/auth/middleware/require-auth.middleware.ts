@@ -83,6 +83,7 @@ export const requireAuth: RequestHandler = async (
   };
 
   req.sessionId = session.sessionId;
+  req.sessionExpiresAt = session.expiresAt;
 
   const shouldUpdateLastUsed =
     session.lastUsedAt === null ||
