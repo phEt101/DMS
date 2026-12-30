@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { CarBookingEmployee } from '../types'
 import CbAvatar from './avatar'
 
@@ -30,6 +30,13 @@ export default function EmployeeCombo({
     () => [...new Set(employees.map((employee) => employee.department).filter((d): d is string => Boolean(d)))].sort(),
     [employees],
   )
+
+  // รายชื่อที่เหลือจะหดลงทุกครั้งที่เลือกคน (คนที่เลือกแล้ว/อยู่คันอื่นถูกตัดออก)
+  // ถ้าแผนกที่เคยเลือกไว้ไม่เหลือในรายชื่อแล้ว ให้รีเซ็ตเป็น "ทุกแผนก"
+  // ไม่เช่นนั้น select จะแสดง "ทุกแผนก" แต่ตัวกรองยังล็อกอยู่ที่แผนกเดิม (ดูเหมือนค้าง)
+  useEffect(() => {
+    if (department && !departments.includes(department)) setDepartment('')
+  }, [department, departments])
 
   const candidates = useMemo(() => {
     const needle = query.trim().toLowerCase()

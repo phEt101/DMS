@@ -5,6 +5,7 @@ import { httpError } from "../../../middleware/errors.js";
 import { logActivity } from "../../settings/activity/repositories/activity.repository.js";
 import * as authService from "../services/auth.service.js";
 import * as passwordResetService from '../services/password-reset.service.js'
+import { closeNotificationStreamsForSession } from "../../realtime/notification-events.js";
 
 interface LoginPayload {
   identifier: string;
@@ -101,6 +102,7 @@ export const logout: RequestHandler = async (req, res) => {
   }
 
   await authService.logout(req.sessionId);
+  closeNotificationStreamsForSession(req.sessionId);
 
   await logActivity({
     userId: req.user.id,
