@@ -13,6 +13,7 @@ import { SystemLoading } from './components/system-loading'
 import EmailApprovalPage from './features/doc/email-approval-page'
 import ForgotPasswordPage from './features/auth/forgot-password-page'
 import ResetPasswordPage from './features/auth/reset-password-page'
+import LineLinkPage from './features/line/link-page'
 
 const pathByPage: Record<PageKey, string> = {
   dashboard: '/dashboard',
@@ -192,5 +193,6 @@ export default function App() {
   if (window.location.hash.startsWith('#email-approval/')) return <EmailApprovalPage />
   if (window.location.hash.startsWith('#password-reset/')) return <ResetPasswordPage />
   if (window.location.pathname === '/forgot-password') return <ForgotPasswordPage />
+  if (window.location.pathname === '/line/link') return <LineLinkPage />
   return <AuthenticatedApp />
 }

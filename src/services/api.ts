@@ -113,7 +113,11 @@ export async function request(path: string, options: RequestInit = {}) {
     }
     // prefer common error fields from backend, fallback to text or status
     const errMsg = parsed?.error ?? parsed?.message ?? (typeof parsed === 'string' ? parsed : null) ?? text ?? `Request failed: ${response.status}`
-    console.error('API request failed', { url, status: response.status, body: parsed ?? text })
+    // `/auth/me` is the initial session probe. A first visit normally has no
+    // cookie yet, so 401 is an expected anonymous state rather than an error.
+    if (!(path === '/auth/me' && response.status === 401)) {
+      console.error('API request failed', { url, status: response.status, body: parsed ?? text })
+    }
     const err = new Error(errMsg)
     ;(err as any).status = response.status
     ;(err as any).body = parsed ?? text
