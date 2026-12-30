@@ -301,7 +301,7 @@ export async function listReservations(companyId: number): Promise<CarBookingRes
             DATE_FORMAT(p.end_date, '%Y-%m-%d') AS endDate,
             DATE_FORMAT(
               CASE WHEN pv.status = 'done' AND pv.return_checked_at IS NOT NULL
-                   THEN pv.return_checked_at ELSE p.end_date END,
+                   THEN DATE_SUB(DATE(pv.return_checked_at), INTERVAL 1 DAY) ELSE p.end_date END,
               '%Y-%m-%d'
             ) AS effectiveEnd
        FROM car_booking_project_vehicles pv
