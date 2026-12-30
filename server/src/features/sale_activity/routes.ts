@@ -450,12 +450,21 @@ saleActivityRouter.get('/', asyncHandler(async (req, res) => {
             er.revision_no AS source_revision_no,
             er.rejection_note AS source_rejection_note,
             er.rejected_stage AS source_rejected_stage,
-            er.request_no AS source_request_no
+            er.request_no AS source_request_no,
+            COALESCE(submitter_image.signature_image, saved_image.signature_image) AS submitter_signature
      FROM sale_activity a
      JOIN users u ON u.id = a.user_id
      LEFT JOIN departments d ON d.id = u.department_id
      LEFT JOIN employee_requests er
        ON er.id = a.source_id AND a.source_type = 'document'
+     LEFT JOIN employee_request_signatures submitter_signature
+       ON submitter_signature.request_id = a.source_id
+      AND a.source_type = 'document'
+      AND submitter_signature.stage = 'submitter'
+      AND submitter_signature.action = 'submitted'
+     LEFT JOIN signature_images submitter_image ON submitter_image.id = submitter_signature.signature_file_id
+     LEFT JOIN user_saved_signatures saved_signature ON saved_signature.user_id = a.user_id
+     LEFT JOIN signature_images saved_image ON saved_image.id = saved_signature.signature_file_id
      WHERE ${conditions.join(' AND ')} ORDER BY a.activity_date DESC, a.start_time DESC, a.id DESC`,
     queryParams,
   )
@@ -477,10 +486,12 @@ saleActivityRouter.get('/', asyncHandler(async (req, res) => {
     const placeholders = activityIds.map(() => '?').join(',')
     const [logRows] = await db.query<RowDataPacket[]>(
       `SELECT l.id, l.activity_id, l.stage, l.action, l.note,
+              signature.signature_image AS signature_image,
               DATE_FORMAT(l.created_at, '%Y-%m-%dT%H:%i:%s') AS created_at,
               u.name AS actor_name
          FROM sale_activity_approval_logs l
          LEFT JOIN users u ON u.id = l.approver_id
+         LEFT JOIN signature_images signature ON signature.id = l.signature_file_id
         WHERE l.activity_id IN (${placeholders})
         ORDER BY l.created_at ASC, l.id ASC`,
       activityIds,
@@ -497,6 +508,7 @@ saleActivityRouter.get('/', asyncHandler(async (req, res) => {
         note: event.note ?? null,
         created_at: event.created_at ?? null,
         actor_name: event.actor_name ?? null,
+        signature_image: event.signature_image ?? null,
       })
     }
 
@@ -518,6 +530,18 @@ saleActivityRouter.get('/', asyncHandler(async (req, res) => {
              FROM employee_request_rounds
             WHERE request_id IN (${requestPlaceholders})
             ORDER BY round_no ASC, id ASC`,
+          documentRequestIds,
+        )
+        const [signatureRows] = await db.query<RowDataPacket[]>(
+          `SELECT signature.request_id, signature.stage, signature.action, signature.signer_name,
+                  signature.note,
+                  DATE_FORMAT(signature.signed_at, '%Y-%m-%dT%H:%i:%s') AS signed_at,
+                  image.signature_image AS signature_image
+             FROM employee_request_signatures signature
+             LEFT JOIN signature_images image ON image.id = signature.signature_file_id
+            WHERE signature.request_id IN (${requestPlaceholders})
+              AND signature.action = 'approved'
+            ORDER BY signature.signed_at ASC, signature.id ASC`,
           documentRequestIds,
         )
         const activitiesByRequest = new Map<number, number[]>()
@@ -565,6 +589,19 @@ saleActivityRouter.get('/', asyncHandler(async (req, res) => {
               created_at: round.rejected_at,
               actor_name: null,
               note: round.close_action === 'requested_info' ? (round.request_info_note ?? null) : (round.rejection_note ?? null),
+            })
+          }
+        }
+        for (const signature of signatureRows) {
+          const activityList = activitiesByRequest.get(Number(signature.request_id)) ?? []
+          for (const activityId of activityList) {
+            addReviewEvent(activityId, {
+              stage: signature.stage ?? null,
+              action: signature.action ?? null,
+              created_at: signature.signed_at ?? null,
+              actor_name: signature.signer_name ?? null,
+              note: signature.note ?? null,
+              signature_image: signature.signature_image ?? null,
             })
           }
         }

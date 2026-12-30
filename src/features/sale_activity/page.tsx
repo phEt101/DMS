@@ -14,6 +14,10 @@ import { useToast } from "../../components/toast-provider";
 import DocRejectModal from "../doc/all-documents/components/doc-reject-modal";
 import { getMySignature, getPolicy } from "../doc/services/employee-requests.service";
 import SaleApprovalSignatureModal from "./approval-signature-modal";
+import { exportSaleDocx, exportSalePdf, exportSaleXlsx } from "./report-export";
+
+const dateInputValue = (date: Date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 
 const fields = [
   ["activity_date", "วันที่", "date", 10],
@@ -46,6 +50,7 @@ type ActivityRow = Record<(typeof fields)[number][0], string> & {
   source_rejected_stage?: string | null;
   source_rejection_note?: string | null;
   rejection_reason?: string | null;
+  submitter_signature?: string | null;
   review_history?: ReviewEvent[];
 };
 type ReviewEvent = {
@@ -56,7 +61,9 @@ type ReviewEvent = {
   note?: string | null;
   created_at?: string | null;
   actor_name?: string | null;
+  signature_image?: string | null;
 };
+type SaleExportKind = "excel" | "word" | "pdf";
 type Row = ActivityRow & { items?: ActivityRow[] };
 const statusClass = (status: string) =>
   status === "approved"
@@ -78,15 +85,20 @@ export default function SaleActivityPage({
   const { user } = useAuth();
   const confirm = useConfirmDialog();
   const { showToast } = useToast();
-  // Empty dates mean "all records". Dates are only applied after the user
-  // chooses them in the filter/report controls.
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  // Reports open on the current month, like the documents report. The date
+  // fields can still be cleared when the user needs an all-dates view.
+  const [from, setFrom] = useState(() => {
+    const now = new Date();
+    return dateInputValue(new Date(now.getFullYear(), now.getMonth(), 1));
+  });
+  const [to, setTo] = useState(() => {
+    const now = new Date();
+    return dateInputValue(new Date(now.getFullYear(), now.getMonth() + 1, 0));
+  });
   const [rows, setRows] = useState<Row[]>([]);
   const [employees, setEmployees] = useState<Array<[string, string]>>([]);
   const [employee, setEmployee] = useState("");
   const [status, setStatus] = useState("");
-  const [reportPeriod, setReportPeriod] = useState<"week" | "month">("week");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -115,6 +127,8 @@ export default function SaleActivityPage({
   const [approvalSignatureOpen, setApprovalSignatureOpen] = useState(false);
   const [savedSignature, setSavedSignature] = useState("");
   const [editingRow, setEditingRow] = useState<Row | null>(null);
+  const [exporting, setExporting] = useState<SaleExportKind | null>(null);
+  const [printing, setPrinting] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const canCreate =
@@ -130,6 +144,7 @@ export default function SaleActivityPage({
     return () => { cancelled = true; };
   }, [user?.company?.id]);
   const ui = ((_translations as any).features?.seleActivity ?? {}) as Record<string, string>;
+  const reportSubtitle = language === "th" ? "รายงานผลการทำงาน SALE" : "SALE Work Report";
   const statusLabel = (status: string) =>
     ({ draft: ui.statusDraft, pending_manager: ui.statusPendingManager, pending_hr: ui.statusPendingHr, pending_executive: ui.statusPendingExecutive, approved: ui.statusApproved, rejected: ui.statusRejected, cancelled: ui.statusCancelled } as Record<string, string>)[status] ?? status;
   const activityLabel = (type: Row["activity_type"]) => type === "internal" ? ui.internal : ui.outside;
@@ -211,6 +226,7 @@ export default function SaleActivityPage({
       params.set(scope === "mine" ? "mine" : "related", "1");
     }
     if (mode === "pending") params.set("status", "pending");
+    else if (mode === "report") params.set("status", "approved");
     else if (status) params.set("status", status);
     request(`/sale-activity${params.toString() ? `?${params.toString()}` : ""}`)
       .then((result) => {
@@ -242,9 +258,14 @@ export default function SaleActivityPage({
           ],
         );
         setEmployees(options);
-        setEmployee((selected) =>
-          options.some(([id]) => id === selected) ? selected : "",
-        );
+        setEmployee((selected) => {
+          if (options.some(([id]) => id === selected)) return selected;
+          if (mode === "report") {
+            const ownId = String(user?.id ?? "");
+            return options.find(([id]) => id === ownId)?.[0] ?? options[0]?.[0] ?? "";
+          }
+          return "";
+        });
       })
       .catch((caught) => {
         if (!cancelled) {
@@ -260,7 +281,7 @@ export default function SaleActivityPage({
     return () => {
       cancelled = true;
     };
-  }, [from, to, status, revision, mode, scope, user?.company?.id]);
+  }, [from, to, status, revision, mode, scope, user?.company?.id, user?.id]);
   useEffect(() => {
     setCurrentPage(1);
   }, [employee, from, to, revision, pageSize]);
@@ -309,6 +330,20 @@ export default function SaleActivityPage({
     if (dateCompare !== 0) return dateCompare;
     return String(left.start_time ?? "").localeCompare(String(right.start_time ?? ""));
   });
+  const reportSheetRows = Array.from(
+    { length: Math.max(22, reportRows.length) },
+    (_, index) => reportRows[index] ?? null,
+  );
+  const reportApproverEvent = [...reportRows]
+    .flatMap((row) => row.review_history ?? [])
+    .reverse()
+    .find((event) => event.action === "approved" && (event.actor_name || event.signature_image));
+  const reportApprover = reportApproverEvent?.actor_name ?? "";
+  const reportApproverSignature = reportApproverEvent?.signature_image ?? "";
+  const reportSubmitterSignature = reportRows.find((row) => row.submitter_signature)?.submitter_signature ?? "";
+  const reportSubmitterName = employee
+    ? employees.find(([id]) => id === employee)?.[1] ?? ""
+    : "";
   const reportDate = (value: string) => {
     if (!value) return "—";
     return new Intl.DateTimeFormat(language === "th" ? "th-TH" : "en-GB", {
@@ -318,25 +353,44 @@ export default function SaleActivityPage({
   const reportDateRange = from || to
     ? `${from ? reportDate(from) : "—"} – ${to ? reportDate(to) : "—"}`
     : (language === "th" ? "ทุกช่วงเวลา" : "All dates");
-  const setPeriodRange = (next: "week" | "month") => {
-    setReportPeriod(next);
-    const anchor = new Date(`${(from || new Date().toISOString().slice(0, 10))}T12:00:00`);
-    if (next === "month") {
-      const start = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
-      const end = new Date(anchor.getFullYear(), anchor.getMonth() + 1, 0);
-      setFrom(start.toISOString().slice(0, 10));
-      setTo(end.toISOString().slice(0, 10));
-      return;
+  const runExport = async (kind: SaleExportKind) => {
+    const format = kind === "excel" ? "Excel" : kind === "word" ? "Word" : "PDF";
+    const confirmed = await confirm({
+      title: language === "th" ? "ยืนยันการส่งออก" : "Confirm export",
+      description: language === "th" ? `ยืนยันส่งออกรายงานเป็น ${format} หรือไม่?` : `Export this report as ${format}?`,
+      confirmLabel: language === "th" ? "ยืนยัน" : "Confirm",
+      cancelLabel: language === "th" ? "ยกเลิก" : "Cancel",
+    });
+    if (!confirmed) return;
+    setExporting(kind);
+    try {
+      const options = {
+        rows: reportRows,
+        title: reportSubtitle,
+        employeeLabel: employee
+          ? employees.find(([id]) => id === employee)?.[1] ?? ""
+          : (language === "th" ? "ไม่ระบุพนักงาน" : "No employee selected"),
+        dateRangeLabel: reportDateRange,
+        language,
+      } as const;
+      if (kind === "excel") await exportSaleXlsx(options);
+      else if (kind === "word") await exportSaleDocx(options);
+      else await exportSalePdf(options);
+      showToast(language === "th" ? "เตรียมไฟล์ส่งออกแล้ว" : "Export is ready", "success");
+    } catch (caught) {
+      showToast(caught instanceof Error ? caught.message : (language === "th" ? "ส่งออกไม่สำเร็จ" : "Export failed"), "error");
+    } finally {
+      setExporting(null);
     }
-    const day = anchor.getDay();
-    const mondayOffset = day === 0 ? -6 : 1 - day;
-    const start = new Date(anchor);
-    start.setDate(anchor.getDate() + mondayOffset);
-    const end = new Date(start);
-    end.setDate(start.getDate() + 6);
-    setFrom(start.toISOString().slice(0, 10));
-    setTo(end.toISOString().slice(0, 10));
   };
+  const handlePrint = () => {
+    setPrinting(true);
+    window.setTimeout(() => {
+      window.print();
+      setPrinting(false);
+    }, 0);
+  };
+  const exportBusy = exporting !== null || printing;
   async function cancelSelected() {
     if (!selectedRow) return;
     const confirmed = await confirm({
@@ -409,13 +463,17 @@ export default function SaleActivityPage({
   };
   return (
     <section
-      className={`feature-page feature-page--wide documents-page sele-activity-page ${isRecordListPage ? "sele-create-page" : ""} ${mode === "report" ? "sele-report-page" : ""}`}
+      className={`feature-page feature-page--wide documents-page sele-activity-page ${isRecordListPage ? "sele-create-page" : ""} ${mode === "report" ? "sele-report-page outing-report-page" : ""}`}
     >
       <p className="feature-kicker">{ui.general}</p>
-      <div className="documents-heading">
+      <div className="documents-heading outing-report-header">
         <div>
-          <h1>{isCreatePage ? ui.create : isPendingPage ? ui.pendingTitle : ui.report}</h1>
-          <span>{isCreatePage ? ui.createSub : isPendingPage ? ui.pendingSub : ui.weekly}</span>
+          <h1>{isCreatePage ? ui.create : isPendingPage ? ui.pendingTitle : reportSubtitle}</h1>
+          <span>{isCreatePage
+            ? ui.createSub
+            : isPendingPage
+              ? ui.pendingSub
+              : (language === "th" ? "รายการบันทึกการทำงาน SALE ที่ได้รับอนุมัติแล้ว" : "Approved SALE work records")}</span>
         </div>
         {isCreatePage && canCreate && (
           <button
@@ -551,24 +609,13 @@ export default function SaleActivityPage({
         </div>
       )}
       {!isCreatePage && !isPendingPage && (
-        <div className="sele-controls">
-          <label>
-            {language === "th" ? "ช่วงเวลา" : "Period"}
-            <select
-              value={reportPeriod}
-              onChange={(event) => setPeriodRange(event.target.value as "week" | "month")}
-            >
-              <option value="week">{language === "th" ? "สัปดาห์" : "Week"}</option>
-              <option value="month">{language === "th" ? "เดือน" : "Month"}</option>
-            </select>
-          </label>
-          <label>
+        <div className="outing-report-filters sale-report-filters">
+          <label className="outing-report-field sale-report-employee">
             {ui.employee}
             <select
               value={employee}
               onChange={(event) => setEmployee(event.target.value)}
             >
-              <option value="">{ui.all}</option>
               {employees.map(([id, name]) => (
                 <option key={id} value={id}>
                   {name}
@@ -576,23 +623,7 @@ export default function SaleActivityPage({
               ))}
             </select>
           </label>
-          <label>
-            {ui.status}
-            <select
-              value={status}
-              onChange={(event) => setStatus(event.target.value)}
-            >
-              <option value="">{ui.statusAll}</option>
-              <option value="draft">{ui.statusDraft}</option>
-              <option value="pending_manager">{ui.statusPendingManager}</option>
-              <option value="pending_hr">{ui.statusPendingHr}</option>
-              <option value="pending_executive">{ui.statusPendingExecutive}</option>
-              <option value="approved">{ui.statusApproved}</option>
-              <option value="rejected">{ui.statusRejected}</option>
-              <option value="cancelled">{ui.statusCancelled}</option>
-            </select>
-          </label>
-          <label>
+          <label className="outing-report-field">
             {ui.from}
             <input
               type="date"
@@ -600,7 +631,7 @@ export default function SaleActivityPage({
               onChange={(event) => setFrom(event.target.value)}
             />
           </label>
-          <label>
+          <label className="outing-report-field">
             {ui.to}
             <input
               type="date"
@@ -609,14 +640,28 @@ export default function SaleActivityPage({
               onChange={(event) => setTo(event.target.value)}
             />
           </label>
-          {isCreatePage && canCreate && (
-            <button type="button" className="documents-primary sele-primary-action" onClick={() => { setEditingRow(null); setOpen(true); }}>
-              {ui.add}
-            </button>
+          {mode === "report" && (
+            <div className="outing-report-actions sale-report-actions">
+              <button type="button" className="is-excel" disabled={exportBusy} onClick={() => { void runExport("excel"); }}>
+                {language === "th" ? "ส่งออก Excel" : "Export Excel"}
+              </button>
+              <button type="button" className="is-word" disabled={exportBusy} onClick={() => { void runExport("word"); }}>
+                {language === "th" ? "ส่งออก Word" : "Export Word"}
+              </button>
+              <button type="button" className="is-pdf" disabled={exportBusy} onClick={() => { void runExport("pdf"); }}>
+                {language === "th" ? "ส่งออก PDF" : "Export PDF"}
+              </button>
+              <button type="button" className="is-print" disabled={exportBusy} onClick={handlePrint}>
+                {language === "th" ? "พิมพ์" : "Print"}
+              </button>
+            </div>
           )}
         </div>
       )}
       {error && !open && <p role="alert">{error}</p>}
+      {!loading && mode === "report" && reportRows.length === 0 && (
+        <p className="outing-report-status">{ui.empty}</p>
+      )}
       {open && canCreate && (
         <SaleEntryModal
           translations={_translations}
@@ -640,8 +685,8 @@ export default function SaleActivityPage({
             <div className="outing-report-sheets sale-report-sheets">
               <div className="outing-report-paper sale-report-paper">
                 <div className="sale-report-heading">
-                  <h2>{reportPeriod === "week" ? "Weekly Sale Report" : "Monthly Sale Report"}</h2>
-                  <p>{language === "th" ? "Sale" : "Sale"} : {employee ? employees.find(([id]) => id === employee)?.[1] : (language === "th" ? "ทุกคน" : "All")}</p>
+                  <h2>{reportSubtitle}</h2>
+                  <p>{language === "th" ? "Sale" : "Sale"} : {employee ? employees.find(([id]) => id === employee)?.[1] : (language === "th" ? "ไม่ระบุพนักงาน" : "No employee selected")}</p>
                   <p>Date : {reportDateRange}</p>
                 </div>
                 <div className="sale-report-table-wrap">
@@ -673,9 +718,7 @@ export default function SaleActivityPage({
                       </tr>
                     </thead>
                     <tbody>
-                      {reportRows.length === 0 ? (
-                        <tr><td colSpan={10} className="sale-report-empty">{ui.empty}</td></tr>
-                      ) : reportRows.map((row) => (
+                      {reportSheetRows.map((row, index) => row ? (
                         <tr key={row.id}>
                           <td>{reportDate(row.activity_date)}</td>
                           <td>{row.start_time || row.end_time ? `${String(row.start_time ?? "").slice(0, 5)}–${String(row.end_time ?? "").slice(0, 5)}` : "—"}</td>
@@ -688,9 +731,58 @@ export default function SaleActivityPage({
                           <td>{row.details || "—"}</td>
                           <td>{row.notes || "—"}</td>
                         </tr>
+                      ) : (
+                        <tr key={`empty-${index}`} aria-hidden="true">
+                          {Array.from({ length: 10 }, (_, cellIndex) => <td key={cellIndex}>&nbsp;</td>)}
+                        </tr>
                       ))}
                     </tbody>
                   </table>
+                </div>
+                <div className="sale-report-signatures">
+                  <div>
+                    <b>{language === "th" ? "ผู้จัดทำ" : "Prepared by"}</b>
+                    {reportSubmitterSignature ? (
+                      <>
+                        <img
+                          className="sale-report-submitter-signature"
+                          src={reportSubmitterSignature}
+                          alt={language === "th" ? "ลายเซ็นผู้จัดทำ" : "Submitter signature"}
+                        />
+                        <span>…………………………………………</span>
+                        <span>({reportSubmitterName || "................................"})</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="sale-report-signature-fallback">{reportSubmitterName || "-"}</span>
+                        <span>({reportSubmitterName || "................................"})</span>
+                      </>
+                    )}
+                  </div>
+                  <div>
+                    <b>{language === "th" ? "อนุมัติโดย" : "Approved by"}</b>
+                    {reportApproverSignature ? (
+                      <>
+                        <img
+                          className="sale-report-approval-signature"
+                          src={reportApproverSignature}
+                          alt={language === "th" ? "ลายเซ็นผู้อนุมัติ" : "Approver signature"}
+                        />
+                        <span>…………………………………………</span>
+                        <span>({reportApprover || "................................"})</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="sale-report-signature-fallback">{reportApprover || "-"}</span>
+                        <span>({reportApprover || "................................"})</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+                <div className="sale-report-notes">
+                  <b>{language === "th" ? "หมายเหตุ" : "Notes"}</b>
+                  <br />
+                  - {language === "th" ? "แสดงเฉพาะรายการ SALE ที่ได้รับอนุมัติแล้ว" : "Only approved SALE records are shown."}
                 </div>
               </div>
             </div>
