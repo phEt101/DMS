@@ -1,11 +1,17 @@
+import { createServer } from 'node:http'
 import { app } from './app.js'
 import { db } from './config/database.js'
 import { env } from './config/env.js'
 import { startMedicalCertificateRetentionJob, stopMedicalCertificateRetentionJob } from './features/employee requests/services/medical-certificate-retention.service.js'
 import { closeAllNotificationStreams } from './features/realtime/notification-events.js'
+import { attachWebSocketServer } from './realtime/websocket.server.js'
 
-const server = app.listen(env.port, env.host, () => {
+const server = createServer(app)
+const realtimeWebSocket = attachWebSocketServer(server)
+
+server.listen(env.port, env.host, () => {
   console.log(`Boswell DMS API listening at http://${env.host}:${env.port}`)
+  console.log('WebSocket endpoint available at /boswell-ws')
   startMedicalCertificateRetentionJob()
 })
 
@@ -16,6 +22,7 @@ async function shutdown(signal: NodeJS.Signals) {
   stopMedicalCertificateRetentionJob()
   closeAllNotificationStreams()
   console.log(`${signal} received, shutting down`)
+  await realtimeWebSocket.close().catch((error: unknown) => console.error('WebSocket shutdown failed', error))
   server.close(async (error) => {
     await db.end()
     process.exit(error ? 1 : 0)

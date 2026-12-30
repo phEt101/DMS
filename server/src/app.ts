@@ -12,7 +12,16 @@ app.set('trust proxy', env.trustProxy)
 app.disable('x-powered-by')
 app.use(helmet({ contentSecurityPolicy: { directives: { imgSrc: ["'self'", 'data:', 'https:'] } } }))
 app.use(cookieParser())
-app.use(express.json({ limit: '1mb' }))
+app.use(express.json({
+  limit: '1mb',
+  // LINE signs the exact request bytes. Keep the raw body only for its webhook
+  // so the signature can be verified before processing the parsed JSON.
+  verify: (req, _res, buffer) => {
+    if (String((req as { originalUrl?: string }).originalUrl ?? '').includes('/line/webhook')) {
+      ;(req as typeof req & { rawBody?: Buffer }).rawBody = Buffer.from(buffer)
+    }
+  },
+}))
 
 // API routes
 app.use('/boswell-api/v1', apiRouter)

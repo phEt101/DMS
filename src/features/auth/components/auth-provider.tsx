@@ -11,6 +11,7 @@ import type {
 import { getManagementCompanyId, setManagementCompanyId } from "../../../services/api";
 
 const MIN_LOGIN_LOADING_MS = 3000
+const AUTH_CHECK_TIMEOUT_MS = 15_000
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -18,14 +19,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loadingCompanyLogoUrl, setLoadingCompanyLogoUrl] = useState<string | null>(null);
 
   const refreshUser = useCallback(async (preserveUserOnError = false) => {
+    const controller = new AbortController()
+    const timeout = window.setTimeout(() => controller.abort(), AUTH_CHECK_TIMEOUT_MS)
     try {
-      const response = await authService.getCurrentUser()
+      const response = await authService.getCurrentUser(controller.signal)
       const u = response.data
       setUser((current) => current && JSON.stringify(current) === JSON.stringify(u) ? current : u)
     } catch (error) {
       const status = (error as Error & { status?: number }).status
       if (!preserveUserOnError || status === 401) setUser(null)
       else console.error("Unable to refresh current user", error)
+    } finally {
+      window.clearTimeout(timeout)
     }
   }, [])
 
